@@ -1,0 +1,495 @@
+# Essai de publier.ps1 -GitHub, sans GitHub. Ecrit par Claude pour HNH le 12 dec. 2026. ASCII uniquement.
+#
+# Revue A du 12 dec. 2026 (B1, B2, m1 et la reprise) : tout le chemin -GitHub de publier.ps1 passe contre un
+# depot nu local (file:///) a la place de GitHub, avec un faux gh (gh-essai.cmd et gh-essai.ps1, ecrits dans le
+# dossier d'essai) a la place du vrai, pour les identifiants et la release. Rien ne va sur Internet ; le vrai gh,
+# sa connexion (outil\gh) et le depot du launcher ne servent pas : publier.ps1 tourne dans un clone du depot,
+# avec le travail en cours, et ses references refs/hnh/* restent dans ce clone.
+#
+# Ce qui est essaye :
+#  A. GitHub injoignable : arret avant la compilation, rien d'ecrit ;
+#  B. pas d'identifiants : arret clair, sans question ni attente ;
+#  C. les garde-fous de -UrlEssai (jamais le vrai gh, ni la vraie connexion, ni la publication pour les autres PC, ni les vrais rapports) ;
+#  D. -Simuler : rien d'ecrit ; le parent montre est main du depot (git ls-remote, sans identifiants) ; les mots
+#     interdits sont relus ;
+#  E. une console en page 65001 (P1, revue 68 : PowerShell 5.1 y mettait la marque UTF-8 EF BB BF en tete de
+#     l'entree de git, qui refusait alors les identifiants) : publier.ps1 tourne dans une console a lui, sans
+#     fenetre, mise en 65001 par chcp ; les identifiants de gh doivent arriver a git ;
+#  F. -AutresPC -Simuler (controle qualite du 12 dec. 2026, point 6) : le plan montre la commande de la vraie
+#     publication pour les autres PC (--exe-launcher, --precedente, --jeu) ; rien d'ecrit, rien de lance ;
+#  1 a 5. un premier passage arrete au tag (refuse une fois par le depot), puis a la release (gh echoue), puis par
+#     un exe modifie apres l'audit (m1), puis par une release laissee en brouillon sans fichier ; enfin la reprise :
+#     un seul commit "HNH Launcher 1.5.1" sur main, le tag, la release avec la copie auditee, refs/hnh/publie ;
+#  6. relance une fois tout fait (refs/hnh/publie efface) : rien n'est refait, refs/hnh/publie revient ;
+#  7. la meme version avec un autre contenu : refusee, main ne bouge pas ;
+#  8. la version suivante d'un trait : un commit de plus sur main, dont le parent est l'instantane precedent ;
+#  9. un mot interdit dans le code (tache 95) : refuse avant tout envoi, main ne bouge pas.
+# Apres le cas 5 : P2 (revue 68), la marche "Nouvelle version" a les memes gestes, mot pour mot, aux 4 endroits ou
+# on la lit sur un autre PC (la carte du launcher, LISEZMOI.html, les notes de la release, outil\gh\README-depot.md) ; P5,
+# l'instantane porte LICENSE (le texte de VODKA, a l'octet pres) et le README.md de outil\gh\README-depot.md.
+# Partout : les sorties de publier.ps1 sont redirigees (stderr de git compris : la condition de B1) ; aucun jeton
+# dans un fichier ni dans une sortie ; la configuration globale de git et les refs/hnh du depot inchangees ; la
+# page de code de la console de l'essai inchangee (publier.ps1 change celle de l'entree le temps d'un appel).
+# A lancer depuis une console en page 65001 (l'outil PowerShell des sessions) et depuis une en page 850 (Git Bash).
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File essai-publier.ps1 [-Garder]
+# Dossier d'essai : essai-tmp\hnh-publier-essai-<pid> (efface a la fin si tout va bien, sauf avec -Garder) ;
+# resume dans resultats\essai-publier.txt. Code de sortie : 0 tout bon, 1 au moins un echec.
+param([switch]$Garder)
+$ErrorActionPreference = 'Stop'
+$ici = $PSScriptRoot
+$dossier = Join-Path $ici ('essai-tmp\hnh-publier-essai-' + $PID)
+$script:bons = 0
+$script:echecs = 0
+$script:lignes = New-Object System.Collections.Generic.List[string]
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+
+function Ecrire([string]$t) { Write-Host $t; $script:lignes.Add($t) }
+function Verif([bool]$c, [string]$t) {
+    if ($c) { $script:bons++; Ecrire ('  OK     ' + $t) } else { $script:echecs++; Ecrire ('  ECHEC  ' + $t) }
+}
+# git sans arret sur stderr : rend stdout ; le code est dans $script:codeGit.
+function G {
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 9999
+    $o = @(& git @args 2>$null)
+    $script:codeGit = $LASTEXITCODE
+    return $o
+}
+function Premier { $r = @(G @args); if ($script:codeGit -eq 0 -and $r.Count) { return ([string]$r[0]).Trim() }; return '' }
+function Ref([string]$gitdir, [string]$ref) { return (Premier --git-dir $gitdir rev-parse --verify --quiet $ref) }
+function Empreinte([string]$f) { if (Test-Path -LiteralPath $f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }; return 'absent' }
+function Fatal([string]$t) { Ecrire ('ARRET DE L''ESSAI : ' + $t); $script:echecs++; Finir }
+function Finir {
+    Ecrire ''
+    Ecrire ('essai-publier : ' + ($script:bons + $script:echecs) + ' verifications, ' + $script:echecs + ' echec(s)')
+    $res = Join-Path $ici 'resultats'
+    New-Item -ItemType Directory -Force $res | Out-Null
+    [IO.File]::WriteAllLines((Join-Path $res 'essai-publier.txt'), $script:lignes.ToArray(), $utf8)
+    foreach ($v in 'HNH_ESSAI_GH_ETAT', 'HNH_ESSAI_GH_DEPOT', 'HNH_ESSAI_GH_JETON', 'HNH_ESSAI_GH_SANS_JETON', 'HNH_ESSAI_RAPPORTS', 'GIT_INDEX_FILE') { Remove-Item -LiteralPath ('Env:' + $v) -ErrorAction SilentlyContinue }
+    if ($script:echecs -eq 0 -and -not $Garder) { Remove-Item -LiteralPath $dossier -Recurse -Force -ErrorAction SilentlyContinue }
+    else { Write-Host "Dossier d'essai garde : $dossier" }
+    if ($script:echecs -eq 0) { exit 0 } else { exit 1 }
+}
+
+# Lance publier.ps1 du clone dans un autre PowerShell, sorties redirigees dans des fichiers (5 min au plus).
+function Publier([string]$nom, [string[]]$parametres, [hashtable]$plus = @{}) {
+    $o = Join-Path $dossier ('sortie-' + $nom + '.txt')
+    $e = Join-Path $dossier ('stderr-' + $nom + '.txt')
+    foreach ($k in $plus.Keys) { Set-Item -LiteralPath ('Env:' + $k) -Value $plus[$k] }
+    $liste = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $publier) + $parametres
+    $ligne = ($liste | ForEach-Object { if ($_ -eq '' -or $_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $debut = Get-Date
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $ligne -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+    $null = $p.Handle
+    $fini = $p.WaitForExit(300000)
+    foreach ($k in $plus.Keys) { Remove-Item -LiteralPath ('Env:' + $k) -ErrorAction SilentlyContinue }
+    if (-not $fini) { try { $p.Kill() } catch { } ; $p.WaitForExit(10000) | Out-Null }
+    $texte = ''
+    foreach ($f in $o, $e) { if (Test-Path -LiteralPath $f) { $texte += [IO.File]::ReadAllText($f) + "`n" } }
+    $code = if ($fini) { $p.ExitCode } else { -1 }
+    $sec = [math]::Round(((Get-Date) - $debut).TotalSeconds, 1)
+    Ecrire ('-- ' + $nom + ' : publier.ps1 rend ' + $code + ' en ' + $sec + ' s (sortie : ' + (Split-Path -Leaf $o) + ')')
+    return [pscustomobject]@{ Code = $code; Texte = $texte; Secondes = $sec }
+}
+# Comme Publier, mais dans une console a part, sans fenetre (CreateNoWindow), mise en page 65001 par chcp (P1,
+# revue 68). La console de cet essai n'est pas touchee. La premiere ligne de la sortie est celle de chcp.
+function Publier65001([string]$nom, [string[]]$parametres) {
+    $o = Join-Path $dossier ('sortie-' + $nom + '.txt')
+    $e = Join-Path $dossier ('stderr-' + $nom + '.txt')
+    $liste = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $publier) + $parametres
+    $ligne = ($liste | ForEach-Object { if ($_ -eq '' -or $_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $psi.Arguments = '/d /s /c "chcp 65001 >nul & (chcp & powershell.exe ' + $ligne + ') 1>"' + $o + '" 2>"' + $e + '""'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $debut = Get-Date
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $fini = $p.WaitForExit(300000)
+    if (-not $fini) { try { $p.Kill() } catch { } ; $p.WaitForExit(10000) | Out-Null }
+    $texte = ''
+    foreach ($f in $o, $e) { if (Test-Path -LiteralPath $f) { $texte += [IO.File]::ReadAllText($f) + "`n" } }
+    $page = ''
+    if ($texte -match '^[^\r\n]*?(\d{3,5})') { $page = $Matches[1] }
+    $code = if ($fini) { $p.ExitCode } else { -1 }
+    $sec = [math]::Round(((Get-Date) - $debut).TotalSeconds, 1)
+    Ecrire ('-- ' + $nom + ' : publier.ps1 rend ' + $code + ' en ' + $sec + ' s, console en page ' + $page + ' (sortie : ' + (Split-Path -Leaf $o) + ')')
+    return [pscustomobject]@{ Code = $code; Texte = $texte; Secondes = $sec; Page = $page }
+}
+# La page de code de la console de cet essai (entree/sortie), lue par un PowerShell neuf qui la partage.
+function Page-Console {
+    $ErrorActionPreference = 'Continue'
+    $p = @(& powershell.exe -NoProfile -NonInteractive -Command '[string][Console]::InputEncoding.CodePage + ''/'' + [Console]::OutputEncoding.CodePage' 2>$null)
+    if ($p.Count) { return ([string]$p[-1]).Trim() }
+    return '?'
+}
+function Trace { $f = Join-Path $etat 'trace.txt'; if (Test-Path -LiteralPath $f) { return @([IO.File]::ReadAllLines($f)) }; return @() }
+function Release([string]$tag) { $f = Join-Path $etat ('release-' + $tag + '.json'); if (Test-Path -LiteralPath $f) { return ([IO.File]::ReadAllText($f) | ConvertFrom-Json) }; return $null }
+function Dernier-Rapport([string]$version) { return (Get-ChildItem -LiteralPath $rapports -Directory | Where-Object { $_.Name -like ('v' + $version + '-*') } | Sort-Object Name | Select-Object -Last 1) }
+function Compte-Main { $r = @(G --git-dir $nu rev-list --count refs/heads/main); if ($r.Count) { return [int]([string]$r[0]).Trim() }; return -1 }
+
+Ecrire ('essai-publier.ps1, le ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' : ' + $dossier)
+if (Test-Path -LiteralPath $dossier) { Remove-Item -LiteralPath $dossier -Recurse -Force }
+$clone = Join-Path $dossier 'code'
+$nu = Join-Path $dossier 'github.git'
+$faux = Join-Path $dossier 'faux-gh'
+$etat = Join-Path $faux 'etat'
+$config = Join-Path $dossier 'gh-config'
+$rapports = Join-Path $dossier 'rapports'
+New-Item -ItemType Directory -Force $etat, $config, $rapports | Out-Null
+$url = 'file:///' + $nu.Replace('\', '/')
+$ghFaux = Join-Path $faux 'gh-essai.cmd'
+$jeton = 'jeton-essai-' + [guid]::NewGuid().ToString('N')
+$ident = @('-c', 'user.name=essai', '-c', 'user.email=essai@localhost')
+
+# Ce qui ne doit pas changer.
+$gitconfig = Join-Path $env:USERPROFILE '.gitconfig'
+$avantGlobal = Empreinte $gitconfig
+$commun = Premier -C $ici rev-parse --path-format=absolute --git-common-dir
+if (-not $commun) { Fatal "depot du launcher introuvable depuis $ici" }
+$avantRefs = (@(G --git-dir $commun for-each-ref refs/hnh) -join "`n")
+$avantPage = Page-Console
+Ecrire ('page de code de la console de l essai (entree/sortie) : ' + $avantPage)
+
+# 1. Le clone : la branche du worktree, puis le travail en cours (fichiers suivis modifies ou effaces, nouveaux
+# fichiers non ignores) dans un commit d'essai. Plus de remote : rien ne peut repartir vers le depot du launcher.
+$branche = Premier -C $ici rev-parse --abbrev-ref HEAD
+G clone --quiet --no-local --no-tags --single-branch --branch $branche $commun $clone | Out-Null
+if ($script:codeGit -ne 0) { Fatal "git clone du depot ($branche) : code $($script:codeGit)" }
+G -C $clone remote remove origin | Out-Null
+$enCours = @(G -C $ici -c core.quotepath=off diff --name-only HEAD) + @(G -C $ici -c core.quotepath=off ls-files --others --exclude-standard)
+foreach ($f in $enCours) {
+    $src = Join-Path $ici $f
+    $dst = Join-Path $clone $f
+    if (Test-Path -LiteralPath $src) { New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null; Copy-Item -LiteralPath $src -Destination $dst -Force }
+    elseif (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }
+}
+# (L'identite des commits : celle du depot du launcher, comme pour une vraie publication.)
+foreach ($cle in 'user.name', 'user.email') {
+    $v = Premier -C $ici config --get $cle
+    if (-not $v) { $v = $(if ($cle -eq 'user.name') { 'essai' } else { 'essai@localhost' }) }
+    G -C $clone config $cle $v | Out-Null
+}
+G -C $clone add -A | Out-Null
+G -C $clone @ident commit --quiet --allow-empty -m 'essai : le travail en cours' | Out-Null
+if ($script:codeGit -ne 0) { Fatal 'commit du travail en cours dans le clone' }
+$publier = Join-Path $clone 'publier.ps1'
+Ecrire ('clone de ' + $branche + ' + ' + $enCours.Count + ' fichier(s) du travail en cours')
+
+# 2. Le faux GitHub : un depot nu avec main (un commit README), et un crochet qui refuse un tag une fois.
+G init --quiet --bare $nu | Out-Null
+$readme = Join-Path $dossier 'README-essai.md'
+[IO.File]::WriteAllText($readme, "# Depot d'essai de publier.ps1`n", $utf8)
+$blob = Premier --git-dir $nu hash-object -w $readme
+$env:GIT_INDEX_FILE = Join-Path $dossier 'index-nu'
+G --git-dir $nu update-index --add --cacheinfo "100644,$blob,README.md" | Out-Null
+$arbre0 = Premier --git-dir $nu write-tree
+Remove-Item Env:GIT_INDEX_FILE
+$r0 = Premier --git-dir $nu @ident commit-tree $arbre0 -m 'README'
+G --git-dir $nu update-ref refs/heads/main $r0 | Out-Null
+G --git-dir $nu symbolic-ref HEAD refs/heads/main | Out-Null
+if (-not $r0 -or (Ref $nu 'refs/heads/main') -ne $r0) { Fatal 'depot nu : main introuvable' }
+$crochet = @'
+#!/bin/sh
+# Essai : refuse une fois l'envoi d'un tag si le fichier refuser-tag existe dans ce depot nu.
+while read ancien nouveau ref; do
+  case "$ref" in
+    refs/tags/*)
+      if [ -f refuser-tag ]; then rm -f refuser-tag; echo "essai : tag refuse (une fois)" >&2; exit 1; fi ;;
+  esac
+done
+exit 0
+'@
+[IO.File]::WriteAllText((Join-Path $nu 'hooks\pre-receive'), $crochet.Replace("`r`n", "`n"), $utf8)
+
+# 3. Le faux gh : un .cmd (comme gh.exe pour git et pour PowerShell) et son script.
+[IO.File]::WriteAllText($ghFaux, "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0gh-essai.ps1`" %*`r`nexit /b %ERRORLEVEL%`r`n", (New-Object System.Text.ASCIIEncoding))
+$scriptFaux = @'
+# Faux gh de essai-publier.ps1 (jamais le vrai) : auth git-credential, release view, create, upload et edit.
+# Son etat est dans HNH_ESSAI_GH_ETAT ; chaque appel est note dans trace.txt (arguments et environnement, jamais
+# le jeton). Un fichier-marque de l'etat fait echouer un appel, une fois.
+$ErrorActionPreference = 'Continue'
+$etat = $env:HNH_ESSAI_GH_ETAT
+$a = @($args | ForEach-Object { [string]$_ })
+Add-Content -LiteralPath (Join-Path $etat 'trace.txt') -Encoding UTF8 -Value (($a -join ' | ') + ' || GH_CONFIG_DIR=' + $env:GH_CONFIG_DIR + ' || GIT_TERMINAL_PROMPT=' + $env:GIT_TERMINAL_PROMPT + ' || GH_PROMPT_DISABLED=' + $env:GH_PROMPT_DISABLED)
+function Marque([string]$nom) { $f = Join-Path $etat $nom; if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; return $true }; return $false }
+function Erreur([string]$t) { [Console]::Error.WriteLine($t); exit 1 }
+function Option([string]$nom) { for ($i = 0; $i -lt $a.Count - 1; $i++) { if ($a[$i] -eq $nom) { return $a[$i + 1] } }; return $null }
+function Lire([string]$tag) { $f = Join-Path $etat ('release-' + $tag + '.json'); if (Test-Path -LiteralPath $f) { return ([IO.File]::ReadAllText($f) | ConvertFrom-Json) }; return $null }
+function Garder($r) { [IO.File]::WriteAllText((Join-Path $etat ('release-' + $r.tagName + '.json')), ($r | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false))) }
+function Joindre($r, [string]$spec) {
+    $i = $spec.LastIndexOf('#'); $chemin = $spec; $etiquette = ''
+    if ($i -gt 0) { $chemin = $spec.Substring(0, $i); $etiquette = $spec.Substring($i + 1) }
+    if (-not (Test-Path -LiteralPath $chemin)) { Erreur ('fichier introuvable : ' + $chemin) }
+    $nom = [IO.Path]::GetFileName($chemin).Replace(' ', '.')
+    $d = Join-Path $etat ('fichiers-' + $r.tagName)
+    New-Item -ItemType Directory -Force $d | Out-Null
+    Copy-Item -LiteralPath $chemin -Destination (Join-Path $d $nom) -Force
+    $f = [pscustomobject]@{ name = $nom; label = $etiquette; size = (Get-Item -LiteralPath $chemin).Length; state = 'uploaded'; source = $chemin; sha256 = (Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash.ToLowerInvariant() }
+    $r.assets = @(@($r.assets | Where-Object { $_ -and $_.name -ne $nom }) + $f)
+}
+if ($a.Count -ge 2 -and $a[0] -eq 'auth' -and $a[1] -eq 'git-credential') {
+    if ($a.Count -lt 3 -or $a[2] -ne 'get') { exit 0 }
+    if ($env:HNH_ESSAI_GH_SANS_JETON -eq '1') { exit 1 }
+    Write-Output 'protocol=https'
+    Write-Output 'host=github.com'
+    Write-Output 'username=compte-essai'
+    Write-Output ('password=' + $env:HNH_ESSAI_GH_JETON)
+    exit 0
+}
+if ($a.Count -lt 3 -or $a[0] -ne 'release') { Erreur ('faux gh : commande inconnue : ' + ($a -join ' ')) }
+$tag = $a[2]
+switch ($a[1]) {
+    'view' {
+        if (Marque 'alterer-exe') {
+            $x = Get-ChildItem -LiteralPath $env:HNH_ESSAI_RAPPORTS -Recurse -Filter 'HNH Launcher.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
+            if ($x) { $fs = [IO.File]::Open($x.FullName, [IO.FileMode]::Append, [IO.FileAccess]::Write); $fs.WriteByte(0); $fs.Close() }
+        }
+        $r = Lire $tag
+        if ($null -eq $r) { Erreur 'release not found' }
+        Write-Output ($r | ConvertTo-Json -Depth 5 -Compress)
+        exit 0
+    }
+    'create' {
+        if (Lire $tag) { Erreur 'HTTP 422: Validation Failed (already_exists)' }
+        if ($a -contains '--verify-tag') {
+            & git --git-dir $env:HNH_ESSAI_GH_DEPOT rev-parse --verify --quiet ('refs/tags/' + $tag) 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { Erreur ('tag ' + $tag + ' does not exist in the repo') }
+        }
+        if (Marque 'echec-create') { Erreur 'HTTP 502: essai, rien de cree' }
+        $notes = Option '--notes-file'
+        if ($notes) { Copy-Item -LiteralPath $notes -Destination (Join-Path $etat ('notes-' + $tag + '.md')) -Force }
+        $r = [pscustomobject]@{ tagName = $tag; isDraft = $true; url = ('https://github.invalid/' + (Option '--repo') + '/releases/tag/' + $tag); title = (Option '--title'); assets = @() }
+        if (Marque 'brouillon-sans-fichier') { Garder $r; Erreur 'essai : arret pendant l envoi du fichier (brouillon laisse)' }
+        Joindre $r $a[3]
+        $r.isDraft = $false
+        Garder $r
+        Write-Output $r.url
+        exit 0
+    }
+    'upload' { $r = Lire $tag; if ($null -eq $r) { Erreur 'release not found' }; Joindre $r $a[3]; Garder $r; exit 0 }
+    'edit' { $r = Lire $tag; if ($null -eq $r) { Erreur 'release not found' }; if ($a -contains '--draft=false') { $r.isDraft = $false }; Garder $r; Write-Output $r.url; exit 0 }
+}
+Erreur ('faux gh : commande inconnue : ' + ($a -join ' '))
+'@
+[IO.File]::WriteAllText((Join-Path $faux 'gh-essai.ps1'), $scriptFaux, $utf8)
+$env:HNH_ESSAI_GH_ETAT = $etat
+$env:HNH_ESSAI_GH_DEPOT = $nu
+$env:HNH_ESSAI_GH_JETON = $jeton
+$env:HNH_ESSAI_RAPPORTS = $rapports
+$communs = @('-GitHub', '-UrlEssai', $url, '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Rapports', $rapports)
+# (La phrase de D13, dans les notes de la release : "Pour une nouvelle version, reprends HNH Launcher.exe sur la
+# meme page GitHub. La mise a jour automatique viendra plus tard.", accents compris.)
+$phraseM1 = 'Pour une nouvelle version, reprends HNH Launcher.exe sur la m' + [char]0x00EA + 'me page GitHub. La mise ' + [char]0x00E0 + ' jour automatique viendra plus tard.'
+
+# A. GitHub injoignable.
+$r = Publier 'A-injoignable' (@('-Version', '1.5.1', '-GitHub', '-UrlEssai', ($url -replace 'github\.git$', 'absent.git'), '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Rapports', $rapports))
+Verif ($r.Code -eq 1) 'A. GitHub injoignable : publier.ps1 rend 1'
+Verif ($r.Texte -match "GitHub ne repond pas ou refuse l'acces") 'A. message clair (GitHub ne repond pas)'
+Verif ($r.Texte -notmatch '1\. compile') 'A. arret avant la compilation'
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/instantane/v1.5.1') -eq '') 'A. aucun instantane'
+
+# B. Pas d'identifiants : arret clair, sans attendre une reponse au clavier.
+$r = Publier 'B-sans-identifiants' (@('-Version', '1.5.1') + $communs) @{ HNH_ESSAI_GH_SANS_JETON = '1' }
+Verif ($r.Code -eq 1) 'B. sans identifiants : publier.ps1 rend 1'
+Verif ($r.Texte -match "git ne recoit pas d'identifiants de gh") 'B. message clair (identifiants)'
+Verif ($r.Secondes -lt 60) ('B. aucune attente (' + $r.Secondes + ' s)')
+Verif ((Ref $nu 'refs/heads/main') -eq $r0 -and $r.Texte -notmatch '1\. compile') 'B. rien de compile ni d envoye'
+$t = Trace
+Verif ($t.Count -ge 1 -and $t[0] -like 'auth | git-credential | get ||*' -and $t[0] -like ('*GH_CONFIG_DIR=' + $config + ' ||*') -and $t[0] -like '*GIT_TERMINAL_PROMPT=0*') 'B. premier appel de gh : identifiants, avec GH_CONFIG_DIR et GIT_TERMINAL_PROMPT=0 deja poses (B2)'
+Verif ($r.Texte -match "ne recoit pas d'identifiants de gh[^\r\n]* ; git : [^\r\n]*\S") 'B. le message d arret garde ce que git a dit sur stderr (P1, revue 68)'
+
+# E. Une console en page 65001 (P1, revue 68) : le cas A, mais les identifiants de gh doivent passer avant.
+$traceAvant = (Trace).Count
+$r = Publier65001 'E-page-65001' (@('-Version', '1.5.1', '-GitHub', '-UrlEssai', ($url -replace 'github\.git$', 'absent.git'), '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Rapports', $rapports))
+Verif ($r.Page -eq '65001') ('E. publier.ps1 tourne dans une console en page 65001 (lue par chcp : ' + $r.Page + ')')
+$t = @(Trace)
+Verif ($t.Count -gt $traceAvant -and $t[$traceAvant] -like 'auth | git-credential | get ||*') 'E. page 65001 : git appelle l aide de gh (auth git-credential get)'
+Verif ($r.Code -eq 1 -and $r.Texte -match 'identifiants : gh les donne a git' -and $r.Texte -match "GitHub ne repond pas ou refuse l'acces" -and $r.Texte -notmatch "ne recoit pas d'identifiants") 'E. page 65001 : identifiants recus, puis arret clair sur le depot injoignable'
+
+# C. Les garde-fous de -UrlEssai.
+$sansRapports = @('-Version', '1.5.1', '-GitHub', '-UrlEssai', $url, '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai')
+$cas = @(
+    @('C1', 'https://', (@('-Version', '1.5.1', '-GitHub', '-UrlEssai', 'https://github.com/essai/hnh-essai.git', '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Rapports', $rapports)), "n'accepte qu'un depot local"),
+    @('C2', 'un gh.exe', (@('-Version', '1.5.1', '-GitHub', '-UrlEssai', $url, '-Gh', (Join-Path $dossier 'gh.exe'), '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Rapports', $rapports)), 'jamais le vrai'),
+    @('C3', 'la vraie connexion', (@('-Version', '1.5.1', '-GitHub', '-UrlEssai', $url, '-Gh', $ghFaux, '-GhConfig', 'C:\GTA6-PC\outil\gh\config', '-Depot', 'essai/hnh-essai', '-Rapports', $rapports)), "-GhConfig doit etre un dossier d'essai"),
+    @('C4', '-AutresPC', (@('-AutresPC') + @('-Version', '1.5.1') + $communs), 'sans -AutresPC'),
+    @('C5', 'les vrais rapports', $sansRapports, "-Rapports doit etre un dossier d'essai"),
+    @('C6', '-Gh sans -UrlEssai', (@('-Version', '1.5.1', '-Gh', $ghFaux, '-GhConfig', $config)), 'ne servent qu')
+)
+$traceAvant = (Trace).Count
+$rapportsAvant = @(Get-ChildItem -LiteralPath $rapports).Count
+foreach ($c in $cas) {
+    $r = Publier ($c[0] + '-garde-fou') $c[2]
+    Verif ($r.Code -eq 1 -and $r.Texte.Contains($c[3])) ($c[0] + '. refuse : ' + $c[1])
+}
+Verif ((Trace).Count -eq $traceAvant -and @(Get-ChildItem -LiteralPath $rapports).Count -eq $rapportsAvant) 'C. aucun appel de gh, aucun rapport'
+
+# D. -Simuler.
+$r = Publier 'D-simuler' (@('-Version', '1.5.1', '-Simuler') + $communs)
+Verif ($r.Code -eq 0 -and $r.Texte -match 'SIMULATION' -and $r.Texte -match '6\. GitHub') 'D. -Simuler : rend 0 et dit les etapes'
+Verif ((Ref $nu 'refs/heads/main') -eq $r0 -and @(Get-ChildItem -LiteralPath $rapports).Count -eq $rapportsAvant -and (Trace).Count -eq $traceAvant) 'D. -Simuler : rien d ecrit, aucun appel de gh'
+$ligne2 = [string](@($r.Texte -split "`r?`n" | Where-Object { $_ -match '^2\. Instantane' }) | Select-Object -First 1)
+Verif ($ligne2.Contains('parent : ' + $r0.Substring(0, 12) + ' (main de GitHub, lu sans identifiants')) ('D. -Simuler : le parent montre est main du depot, lu sans identifiants (' + $ligne2.Trim() + ')')
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/github-main') -eq '') 'D. -Simuler : refs/hnh/github-main n est pas ecrit'
+Verif ($r.Texte -match '4 bis\. Mots interdits[^\r\n]*: VERDICT : PROPRE') 'D. -Simuler : les mots interdits sont relus (PROPRE)'
+
+# F. -AutresPC -Simuler, sur une racine d'essai : jeu\MicrosoftGame.Config (un texte, aucun programme) et une
+# publication plus ancienne. Sans -GitHub : ni gh ni reseau ; -Depot donne, pour ne rien lire dans outil\gh.
+$racineF = Join-Path $dossier 'racine-autres-pc'
+New-Item -ItemType Directory -Force (Join-Path $racineF 'jeu') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $racineF 'maj-hnh\publications\HNH-2026.12.01.1') | Out-Null
+[IO.File]::WriteAllText((Join-Path $racineF 'jeu\MicrosoftGame.Config'), "<Game>essai de publier.ps1</Game>`n", $utf8)
+# (Les dossiers par leur nom seulement : NTFS met a jour en retard la date d'un dossier vue par son parent.)
+$etatF = { @(Get-ChildItem -LiteralPath $racineF -Recurse | ForEach-Object { $_.FullName + '|' + $(if ($_.PSIsContainer) { 'd' } else { [string]$_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) }) -join "`n" }
+$avantF = & $etatF
+$r = Publier 'F-autres-pc-simuler' @('-Version', '1.5.1', '-AutresPC', '-Simuler', '-Racine', $racineF, '-Depot', 'essai/hnh-essai')
+$ligne5 = [string](@($r.Texte -split "`r?`n" | Where-Object { $_ -match '5\. Publication pour les autres PC' }) | Select-Object -First 1)
+$jeuF = Join-Path $racineF 'jeu'
+Verif ($r.Code -eq 0 -and $r.Texte -match 'SIMULATION' -and $ligne5 -ne '') 'F. -AutresPC -Simuler : rend 0 et dit l etape 5'
+Verif ($ligne5.Contains('"<rapport>\HNH Launcher.exe" --preparer-setup <temp> --vodka ') -and $ligne5.Contains(' --exe-launcher "<rapport>\HNH Launcher.exe" ') -and $ligne5 -match ' --version HNH-\d{4}\.\d{2}\.\d{2}\.1 --cle-windows --sans-zip ' -and $ligne5.Contains(' --resultat <rapport>\publication-autres-pc.txt --precedente HNH-2026.12.01.1 --jeu ' + $jeuF + ',')) ('F. le plan montre la commande de la vraie publication : --exe-launcher, --precedente et --jeu compris (' + $ligne5.Trim() + ')')
+Verif ((& $etatF) -eq $avantF) 'F. rien d ecrit dans la racine d essai'
+
+# 1. Premier passage : main part, le tag est refuse.
+[IO.File]::WriteAllText((Join-Path $nu 'refuser-tag'), 'une fois', $utf8)
+$r = Publier '1-tag-refuse' (@('-Version', '1.5.1') + $communs)
+$s1 = Ref $nu 'refs/heads/main'
+Verif ($r.Code -eq 1 -and $r.Texte -match 'git push du tag v1\.5\.1 refuse') '1. tag refuse : publier.ps1 rend 1, message clair'
+Verif ($r.Texte -match 'Pour reprendre : la meme commande') '1. il dit comment reprendre'
+Verif ($r.Texte -match 'identifiants : gh les donne a git \(compte compte-essai\)') '1. identifiants de gh verifies avant tout envoi'
+Verif ($r.Texte -match 'To file:///') '1. les lignes de git sur stderr ("To file:///...") n arretent pas le script (B1)'
+Verif ($s1 -and $s1 -ne $r0 -and (Premier --git-dir $nu rev-parse "$s1^") -eq $r0 -and (Premier --git-dir $nu log -1 --format=%s $s1) -eq 'HNH Launcher 1.5.1') '1. main : l instantane "HNH Launcher 1.5.1", parent le README'
+Verif ((Ref $nu 'refs/tags/v1.5.1') -eq '' -and $null -eq (Release 'v1.5.1') -and -not (Test-Path -LiteralPath (Join-Path $nu 'refuser-tag'))) '1. ni tag ni release'
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/publie') -eq '') '1. refs/hnh/publie absent'
+Verif ($r.Texte -match '4 bis\. mots interdits \(controle-noms\.py\) : code 0 ; VERDICT : PROPRE') '1. mots interdits relus avant tout envoi (instantane avec son historique, exe, notes) : rien'
+
+# 2. Reprise, la release echoue (gh rend une erreur, rien de cree).
+[IO.File]::WriteAllText((Join-Path $etat 'echec-create'), 'une fois', $utf8)
+$r = Publier '2-release-ratee' (@('-Version', '1.5.1') + $communs)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'gh release create a echoue') '2. release ratee : publier.ps1 rend 1, message clair'
+Verif ($r.Texte -match "6a\. main : l'instantane de v1\.5\.1 y est deja") '2. main deja la : rien a pousser'
+Verif ((Ref $nu 'refs/heads/main') -eq $s1 -and (Compte-Main) -eq 2) '2. aucun second commit sur main'
+Verif ((Ref $nu 'refs/tags/v1.5.1') -eq $s1) '2. le tag v1.5.1 designe l instantane'
+Verif ($null -eq (Release 'v1.5.1') -and @(Trace | Where-Object { $_ -like 'release | create | v1.5.1 |*' }).Count -eq 1) '2. un seul essai de release, rien de cree'
+
+# 3. Reprise, l'exe est modifie entre l'audit et l'envoi (m1).
+$creates = @(Trace | Where-Object { $_ -like 'release | create |*' }).Count
+[IO.File]::WriteAllText((Join-Path $etat 'alterer-exe'), 'une fois', $utf8)
+$r = Publier '3-exe-modifie' (@('-Version', '1.5.1') + $communs)
+Verif ($r.Code -eq 1 -and $r.Texte -match "l'exe audite a change \(juste avant gh release create\)") '3. exe modifie apres l audit : arret avant l envoi (m1)'
+Verif (@(Trace | Where-Object { $_ -like 'release | create |*' }).Count -eq $creates -and $null -eq (Release 'v1.5.1')) '3. rien d envoye'
+Verif ($r.Texte -match '6b\. tag v1\.5\.1 : deja sur GitHub') '3. tag deja la : rien a pousser'
+
+# 4. Reprise, la release reste en brouillon sans fichier (un arret pendant l'envoi).
+[IO.File]::WriteAllText((Join-Path $etat 'brouillon-sans-fichier'), 'une fois', $utf8)
+$r = Publier '4-brouillon' (@('-Version', '1.5.1') + $communs)
+$rel = Release 'v1.5.1'
+Verif ($r.Code -eq 1 -and $null -ne $rel -and $rel.isDraft -and @($rel.assets).Count -eq 0) '4. release laissee en brouillon sans fichier : publier.ps1 rend 1'
+
+# 5. Reprise jusqu'au bout.
+$r = Publier '5-reprise' (@('-Version', '1.5.1') + $communs)
+$rel = Release 'v1.5.1'
+$rapport = Dernier-Rapport '1.5.1'
+$copie = if ($rapport) { Join-Path $rapport.FullName 'HNH Launcher.exe' } else { '' }
+$noteSha = if ($rapport -and (Test-Path -LiteralPath (Join-Path $rapport.FullName 'publier.txt'))) { [regex]::Match([IO.File]::ReadAllText((Join-Path $rapport.FullName 'publier.txt')), 'sha256 ([0-9a-f]{64})').Groups[1].Value } else { '' }
+$fichier = if ($rel) { @($rel.assets) | Where-Object { $_.name -eq 'HNH.Launcher.exe' } | Select-Object -First 1 } else { $null }
+Verif ($r.Code -eq 0 -and $r.Texte -match 'Fait\. Rapport') '5. reprise : publier.ps1 rend 0'
+Verif ($r.Texte -match 'HNH Launcher\.exe ajoute' -and $r.Texte -match 'publiee \(elle etait en brouillon\)') '5. la release en brouillon recoit le fichier puis est publiee'
+Verif ((Ref $nu 'refs/heads/main') -eq $s1 -and (Compte-Main) -eq 2 -and (Ref $nu 'refs/tags/v1.5.1') -eq $s1) '5. main : toujours un seul commit "HNH Launcher 1.5.1" ; le tag dessus'
+Verif ($null -ne $rel -and -not $rel.isDraft -and $null -ne $fichier -and $fichier.label -eq 'HNH Launcher.exe') '5. release v1.5.1 publiee avec HNH.Launcher.exe (etiquette "HNH Launcher.exe")'
+$shaEnvoye = if ($fichier) { Empreinte (Join-Path $etat 'fichiers-v1.5.1\HNH.Launcher.exe') } else { 'absent' }
+Verif ($null -ne $fichier -and $fichier.source -eq $copie -and $copie.StartsWith($rapports + '\') -and $shaEnvoye -eq (Empreinte $copie) -and $shaEnvoye -eq $noteSha) ('5. le fichier envoye est la copie auditee du rapport (sha256 ' + $shaEnvoye.Substring(0, [Math]::Min(12, $shaEnvoye.Length)) + '), pas sortie\ (m1)')
+Verif (-not (Test-Path -LiteralPath (Join-Path $clone 'sortie'))) '5. sortie\ du clone jamais creee (m1)'
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/publie') -eq $s1) '5. refs/hnh/publie = l instantane'
+$notesEnvoyees = Join-Path $etat 'notes-v1.5.1.md'
+Verif ((Test-Path -LiteralPath $notesEnvoyees) -and ([IO.File]::ReadAllText($notesEnvoyees, [Text.Encoding]::UTF8)).Contains($phraseM1)) '5. notes de la release : la phrase de D13 (nouvelle version, meme page GitHub)'
+Verif (@(Trace | Where-Object { $_ -like 'release | create | v1.5.1 |*' -and $_ -like '*| --verify-tag ||*' }).Count -ge 1) '5. gh release create avec --verify-tag'
+# P2 (revue 68) : la marche "Nouvelle version", les memes gestes mot pour mot aux 4 endroits ou on la lit sur un autre PC.
+function Etapes-Numerotees([string]$texte) {
+    $l = New-Object System.Collections.Generic.List[string]
+    $dans = $false
+    foreach ($ligne in ($texte -split "`r?`n")) {
+        if ($ligne -match '^#+ .*ouvelle version') { $dans = $true; continue }
+        if ($dans -and $ligne -match '^#') { break }
+        if ($dans -and $ligne -match '^\d+\. (.+)$') { $l.Add(($Matches[1] -replace '\*\*', '').Trim()) }
+    }
+    return ,$l.ToArray()
+}
+$u8 = [Text.Encoding]::UTF8
+$readmeDepot = 'C:\GTA6-PC\outil\gh\README-depot.md'
+$cs = [IO.File]::ReadAllText((Join-Path $clone 'src\PagesUnClic.cs'), $u8)
+$etapesCs = @([regex]::Matches([regex]::Match($cs, '(?s)EtapesNouvelleVersion\s*=\s*\{(.*?)\};').Groups[1].Value, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+$html = [IO.File]::ReadAllText((Join-Path $clone 'ressources\LISEZMOI.html'), $u8)
+$ol = [regex]::Match($html, '(?s)<h2>5\. Une nouvelle version du launcher</h2>.*?<ol>(.*?)</ol>').Groups[1].Value
+$etapesHtml = @([regex]::Matches($ol, '(?s)<li>(.*?)</li>') | ForEach-Object { ($_.Groups[1].Value -replace '<[^>]+>', '').Trim() })
+$etapesNotes = Etapes-Numerotees ([IO.File]::ReadAllText((Join-Path $clone 'ressources\notes-release.md'), $u8))
+$etapesReadme = Etapes-Numerotees ([IO.File]::ReadAllText($readmeDepot, $u8))
+$memes = $etapesCs.Count -eq 7
+foreach ($autre in @(, $etapesHtml) + @(, $etapesNotes) + @(, $etapesReadme)) {
+    if (@($autre).Count -ne $etapesCs.Count) { $memes = $false; continue }
+    for ($i = 0; $i -lt $etapesCs.Count; $i++) { if ([string]$autre[$i] -cne [string]$etapesCs[$i]) { $memes = $false } }
+}
+Verif $memes ('P2. la marche Nouvelle version : les memes gestes, mot pour mot, dans PagesUnClic.cs, LISEZMOI.html, notes-release.md et README-depot.md (' + $etapesCs.Count + ' / ' + @($etapesHtml).Count + ' / ' + @($etapesNotes).Count + ' / ' + @($etapesReadme).Count + ')')
+# P5 (revue 68) : LICENSE (le texte de VODKA, a l'octet pres) et README.md (celui de outil\gh) dans l'instantane.
+$blobLicence = Premier -C $clone rev-parse 'refs/hnh/instantane/v1.5.1:LICENSE'
+$blobLicenceVodka = Premier hash-object --no-filters 'C:\GTA6-PC\references-copie\vodka-0.6.3\VODKA\LICENSE'
+$blobReadme = Premier -C $clone rev-parse 'refs/hnh/instantane/v1.5.1:README.md'
+$blobReadmeDepot = Premier hash-object --no-filters $readmeDepot
+Verif ($blobLicence -ne '' -and $blobLicence -eq $blobLicenceVodka) ('P5. l instantane porte LICENSE, le texte de VODKA a l octet pres (blob ' + $blobLicence + ')')
+Verif ($blobReadme -ne '' -and $blobReadme -eq $blobReadmeDepot) ('P5. l instantane porte README.md, celui de outil\gh\README-depot.md (blob ' + $blobReadme + ')')
+$shas = @(Get-ChildItem -LiteralPath $rapports -Directory | Where-Object { $_.Name -like 'v1.5.1-*' } | ForEach-Object { $j = Join-Path $_.FullName 'publier.txt'; if (Test-Path -LiteralPath $j) { [regex]::Match([IO.File]::ReadAllText($j), 'sha256 ([0-9a-f]{64})').Groups[1].Value } } | Where-Object { $_ } | Select-Object -Unique)
+Ecrire ('   (empreintes de l exe compile aux passages 1 a 5 : ' + $shas.Count + ' differente(s) : ' + (($shas | ForEach-Object { $_.Substring(0, 12) }) -join ', ') + ')')
+
+# 6. Relance, tout est fait (refs/hnh/publie efface pour voir qu'il revient).
+G -C $clone update-ref -d refs/hnh/publie | Out-Null
+$avant6 = (Trace).Count
+$r = Publier '6-deja-fait' (@('-Version', '1.5.1') + $communs)
+$nouveaux = @(Trace | Select-Object -Skip $avant6)
+Verif ($r.Code -eq 0 -and $r.Texte -match '6c\. release v1\.5\.1 : deja sur GitHub') '6. tout fait : publier.ps1 rend 0 et le dit'
+Verif (@($nouveaux | Where-Object { $_ -match '^release \| (create|upload|edit) ' }).Count -eq 0 -and (Ref $nu 'refs/heads/main') -eq $s1 -and (Compte-Main) -eq 2) '6. rien de refait (ni commit, ni release, ni fichier)'
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/publie') -eq $s1) '6. refs/hnh/publie revient'
+
+# 7. Meme version, autre contenu : refusee.
+Add-Content -LiteralPath (Join-Path $clone 'FORMAT.md') -Value '(essai : une ligne de plus)' -Encoding UTF8
+G -C $clone @ident commit --quiet -a -m 'essai : un autre contenu' | Out-Null
+$r = Publier '7-autre-contenu' (@('-Version', '1.5.1') + $communs)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'avec un autre contenu') '7. meme version, autre contenu : refusee'
+Verif ((Ref $nu 'refs/heads/main') -eq $s1 -and (Compte-Main) -eq 2) '7. main ne bouge pas'
+
+# 8. La version suivante, d'un trait.
+$r = Publier '8-version-suivante' (@('-Version', '1.5.2') + $communs)
+$s2 = Ref $nu 'refs/heads/main'
+$rel2 = Release 'v1.5.2'
+Verif ($r.Code -eq 0 -and $s2 -and $s2 -ne $s1 -and (Premier --git-dir $nu rev-parse "$s2^") -eq $s1 -and (Compte-Main) -eq 3) '8. v1.5.2 : un commit de plus sur main, parent l instantane 1.5.1 (sans forcer)'
+Verif ((Ref $nu 'refs/tags/v1.5.2') -eq $s2 -and $null -ne $rel2 -and -not $rel2.isDraft -and @($rel2.assets).Count -eq 1 -and $null -ne (Release 'v1.5.1')) '8. tag et release v1.5.2 ; la release v1.5.1 reste'
+Verif ((Ref (Join-Path $clone '.git') 'refs/hnh/publie') -eq $s2) '8. refs/hnh/publie = l instantane 1.5.2'
+
+# 9. Un mot interdit dans le code (tache 95) : refuse avant tout envoi. (Le mot est fait de codes de caracteres :
+# ce script part avec le code.)
+$mot = 'L' + [char]0x75 + 'cas'
+[IO.File]::WriteAllText((Join-Path $clone 'essai-mot.txt'), ('Le PC de ' + $mot + "`n"), $utf8)
+G -C $clone add essai-mot.txt | Out-Null
+G -C $clone @ident commit --quiet -m 'essai : un mot interdit' | Out-Null
+$r = Publier '9-mot-interdit' (@('-Version', '1.5.3') + $communs)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'mots interdits dans ce qui part' -and $r.Texte -match 'TROUVE essai-mot\.txt : 1 fois') '9. un mot interdit dans le code : refuse, le fichier est nomme'
+Verif ((Ref $nu 'refs/heads/main') -eq $s2 -and (Compte-Main) -eq 3 -and (Ref $nu 'refs/tags/v1.5.3') -eq '' -and $null -eq (Release 'v1.5.3')) '9. rien d envoye : ni commit sur main, ni tag, ni release'
+G -C $clone reset --quiet --hard HEAD~1 | Out-Null
+
+# Partout.
+$fuites = @()
+foreach ($f in Get-ChildItem -LiteralPath $dossier -Recurse -File) {
+    if ($f.Length -gt 50MB) { continue }
+    $texte = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($f.FullName))
+    if ($texte.Contains($jeton)) { $fuites += $f.FullName.Substring($dossier.Length + 1) }
+}
+Verif ($fuites.Count -eq 0) ('aucun jeton dans un fichier ni une sortie (' + @(Get-ChildItem -LiteralPath $dossier -Recurse -File).Count + ' fichiers lus)' + $(if ($fuites.Count) { ' : ' + ($fuites -join ', ') } else { '' }))
+$journaux = @(Get-ChildItem -LiteralPath $rapports -Recurse -Filter 'publier.txt' | Where-Object { [IO.File]::ReadAllText($_.FullName) -match 'password=' })
+Verif ($journaux.Count -eq 0) 'aucune ligne "password=" dans les journaux de publication'
+Verif ((Empreinte $gitconfig) -eq $avantGlobal) 'configuration globale de git inchangee'
+$aides = @(G -C $clone config --local --get-regexp '^credential')
+Verif ($aides.Count -eq 0) 'aucune aide d identifiants ecrite dans la configuration du clone'
+Verif ((@(G --git-dir $commun for-each-ref refs/hnh) -join "`n") -eq $avantRefs) 'refs/hnh du depot du launcher inchanges'
+$apresPage = Page-Console
+Verif ($apresPage -eq $avantPage) ('page de code de la console de l essai inchangee (' + $avantPage + ' avant, ' + $apresPage + ' apres)')
+Finir

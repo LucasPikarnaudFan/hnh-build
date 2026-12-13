@@ -1,0 +1,928 @@
+// HNH Launcher : l'essai de la disposition VODKA (12 déc. 2026, tâche 16), sans fenêtre.
+//   "HNH Launcher.exe" --essai-vodka <dossier d'essai> --modele <installation réelle, lue seulement>
+// Les fichiers réels (paquets VODKA, banc, réglages) ne sont que lus : leurs empreintes sont prises
+// avant et comparées après. Tout ce qui s'écrit va dans <dossier>. Rien n'y lance le jeu : le seul
+// programme lancé est jouer.ps1 -Simuler (il ne fait que dire ce qu'il ferait), par la commande même
+// de « Continuer ma partie » et de « Partie de mesure (bateau) », pour vérifier que le banc comprend
+// ses mots (-Paquet, -Image, -Partie). Aucune touche n'est prise, aucune fenêtre n'est ouverte, aucun
+// programme n'est copié dans le dossier d'essai.
+// Le résultat va dans <dossier>\essai-vodka-resultat.txt ; le code de sortie est le nombre d'échecs.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Hnh
+{
+    static class EssaisVodka
+    {
+        static readonly StringBuilder sortie = new StringBuilder();
+        static int echecs, reussis;
+        static string fichierResultat;
+
+        static void Ecrire(string ligne)
+        {
+            sortie.AppendLine(ligne);
+            Journal.Info("ESSAI-VODKA " + ligne);
+            try { File.WriteAllText(fichierResultat, sortie.ToString(), new UTF8Encoding(true)); } catch { }
+        }
+
+        static void Titre(string t) { Ecrire(""); Ecrire("== " + t + " =="); }
+
+        static bool Verif(string nom, bool bon, string detail = "")
+        {
+            if (bon) reussis++; else echecs++;
+            Ecrire((bon ? "OK    " : "ECHEC ") + nom + (detail.Length > 0 ? " : " + detail : ""));
+            return bon;
+        }
+
+        static string Sha(string f) { return Hachage.Fichier(f, null, CancellationToken.None); }
+
+        static string Empreinte(string f)
+        {
+            var i = new FileInfo(f);
+            return i.Exists ? i.Length + "|" + i.LastWriteTimeUtc.Ticks + "|" + Sha(f) : "absent";
+        }
+
+        static void Texte(string fichier, string contenu)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(fichier));
+            File.WriteAllBytes(fichier, new UTF8Encoding(false).GetBytes(contenu));
+        }
+
+        static string Lu(string fichier) { return new UTF8Encoding(false).GetString(File.ReadAllBytes(fichier)); }
+
+        // Ce qui ne doit pas changer dans l'installation réelle : seulement ce que le launcher, ou le
+        // jouer.ps1 qu'il lance, peut écrire (revue 37, point 3.8 : les autres fichiers, que d'autres
+        // sessions changent pendant l'essai, ne sont pas comptés). Les touches, les réglages, la partie,
+        // game-dir.txt et le manifeste des paquets VODKA ; dans le banc, ce qu'écrit une partie
+        // (image.txt, image-but.txt, saves-ecrites\, parties\) ; les réglages de l'ancien outil.
+        static SortedDictionary<string, string> Instantane(string modele)
+        {
+            var l = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var fichiers = new List<string> { Path.Combine(modele, "outil", "lanceur-reglages.json") };
+            foreach (string pq in new[] { @"outil\hnh-vodka", @"outil\vodka", @"references-copie\vodka-0.6.3" })
+            {
+                string r = Path.Combine(modele, pq);
+                foreach (string f in new[] { @"VODKA\bindings.ini", "game-dir.txt", @"data\7952987A\settings.ini", @"data\larp\bindings.ini", @"cache\pipelines\blobs\warm-manifest-v1.bin" })
+                    fichiers.Add(Path.Combine(r, f));
+                foreach (string dossier in new[] { @"data\7952987A\saves", @"cache\pipelines\manifestes-image" })
+                {
+                    string d = Path.Combine(r, dossier);
+                    if (!Directory.Exists(d)) { l[d] = "absent"; continue; }
+                    foreach (string f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)) fichiers.Add(f);
+                }
+            }
+            string banc = Path.Combine(modele, "references-copie", "banc-larp131");
+            foreach (string f in new[] { @"depart\image.txt", @"depart\image-but.txt" }) fichiers.Add(Path.Combine(banc, f));
+            foreach (string f in fichiers) l[f] = Empreinte(f);
+            foreach (string dossier in new[] { "saves-ecrites", "parties" })
+            {
+                string d = Path.Combine(banc, dossier);
+                l[d] = Directory.Exists(d) ? string.Join("|", Directory.GetDirectories(d).Select(Path.GetFileName).OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) : "absent";
+            }
+            l[Path.Combine(modele, "journal", "sauvegardes-vodka")] = Directory.Exists(Path.Combine(modele, "journal", "sauvegardes-vodka")) ? "présent" : "absent";
+            return l;
+        }
+
+        public static int Lancer(string d, Arguments a)
+        {
+            fichierResultat = Path.Combine(d, "essai-vodka-resultat.txt");
+            Programmes.JeuEnCoursEssai = () => false;
+            Vodka.CeQuiTourneEssai = () => new List<string>();
+            string modele = a.Valeur("modele");
+            Ecrire("Essai VODKA de " + Appli.Nom + " " + Appli.VersionTexte + " dans " + d + " ; installation lue : " + modele + " ; LOCALAPPDATA = " + Chemins.LocalAppData);
+            SortedDictionary<string, string> avant = null;
+            try
+            {
+                avant = Instantane(modele);
+                EtatVodka e = Detection(modele);
+                Origines(modele, e);
+                Reglages(d, e);
+                Touches(d, e);
+                Clavier();
+                Choix(modele);
+                Sauvegardes(d);
+                Commandes(modele, e);
+                Occupe();
+                FinDeLancement();
+                UnAutrePc(d);
+                Banc(d, e);
+                MessagesLongs(d, e);
+                ParPcEtReglages();
+            }
+            catch (Exception x) { Verif("l'essai VODKA va au bout", false, x.ToString()); }
+            if (avant != null)
+            {
+                Titre("Installation réelle");
+                SortedDictionary<string, string> apres = Instantane(modele);
+                var diff = avant.Keys.Union(apres.Keys).Where(k => !avant.ContainsKey(k) || !apres.ContainsKey(k) || avant[k] != apres[k]).ToList();
+                Verif("aucun fichier réel que le launcher peut toucher n'a changé (touches, réglages, partie, manifestes, banc)", diff.Count == 0, avant.Count + " entrées comparées" + (diff.Count > 0 ? " ; changés : " + string.Join(", ", diff) : ""));
+            }
+            Ecrire("");
+            Ecrire("BILAN : " + reussis + " contrôle(s) bon(s), " + echecs + " en échec.");
+            return echecs;
+        }
+
+        // ---------- Les paquets de l'installation réelle ----------
+
+        static EtatVodka Detection(string modele)
+        {
+            Titre("Paquets VODKA de l'installation réelle (lus seulement)");
+            EtatVodka e = Vodka.Lire(modele, "");
+            foreach (PaquetVodka p in e.Paquets) Ecrire("  " + p.Cle + " : " + p.Dossier + " ; " + (p.Pret ? "prêt" : "il manque " + string.Join(", ", p.Manques)) + " ; " + p.Version);
+            PaquetVodka h = e.De("hnh-vodka"), v = e.De("vodka");
+            Verif("notre build est trouvé et prêt (outil\\hnh-vodka)", h != null && h.Pret, h == null ? "absent" : h.Pret ? h.Version : "il manque " + string.Join(", ", h.Manques));
+            Verif("BUILD.txt est lu : commit et date de compilation", h != null && Regex.IsMatch(h.Commit, "^[0-9a-f]{6,40}$") && h.Compile.Length > 0, h != null ? h.Commit + " ; " + h.Compile : "");
+            Verif("la copie de référence (celle que joue « GTA 6 ») est trouvée et prête", v != null && v.Pret, v == null ? "absente" : v.Version);
+            Verif("3.3 : par défaut, la base est celle que joue « GTA 6 » (vodka), pas hnh-vodka", e.ModeVodka && e.Base == "vodka" && e.Actif == v && e.Repli == "", e.Base);
+            Verif("D1 : le paquet commun (partie, réglages, touches) est vodka", e.Commun == v, e.Commun != null ? e.Commun.Cle : "aucun");
+            Verif("le secours (outil\\victory.exe) est là", e.Secours, e.VersionSecours);
+            Verif("le banc (jouer.ps1) est trouvé", e.BancJouer == Path.Combine(modele, "references-copie", "banc-larp131", "jouer.ps1"), e.BancJouer);
+            Ecrire("  jouer.ps1 joue « depart » dans son propre dossier (revue 37, point 4.1 ; « " + Vodka.MarqueDepartSur + " » dans jouer.ps1) : " + (e.DepartSur ? "oui, « Partie de mesure (bateau) » est proposée" : "pas encore, « Partie de mesure (bateau) » n'est pas proposée"));
+            EtatVodka s = Vodka.Lire(modele, Vodka.Secours);
+            Verif("le choix « secours » quitte le mode VODKA", s.Base == Vodka.Secours && !s.ModeVodka, s.Base);
+            EtatVodka n = Vodka.Lire(modele, "hnh-vodka");
+            Verif("3.3 et D1 : le choix « hnh-vodka » lance notre build, la partie, les réglages et les touches restent ceux de vodka",
+                n.Actif != null && n.Actif.Cle == "hnh-vodka" && n.Commun != null && n.Commun.Cle == "vodka" && n.Commun.Reglages == v.Reglages && n.Commun.Touches == v.Touches && n.Commun.Sauvegardes == v.Sauvegardes,
+                (n.Actif != null ? n.Actif.Cle : "-") + " ; commun " + (n.Commun != null ? n.Commun.Dossier : "-"));
+            Verif("hnh-vodka et vodka passent par le banc sur ce PC (partie mesurée)", e.PartieMesuree(h) && e.PartieMesuree(v) && !e.PartieMesuree(new PaquetVodka { Cle = "vodka-publie" }));
+            EtatVodka x = Vodka.Lire(modele, "inconnu");
+            Verif("un choix inconnu revient au paquet par défaut (vodka)", x.Base == "vodka", x.Base);
+            if (h != null)
+            {
+                Verif("notre lanceur (launch-banc.ps1) donne la console Series X", h.Console() == "series-x", h.Console());
+                Verif("game-dir.txt mène au jeu", File.Exists(Path.Combine(h.DossierJeu, "game_scarlett_master.exe")), h.DossierJeu);
+            }
+            if (v != null)
+            {
+                Verif("les touches communes sont celles à côté de vodka.exe de la copie de référence (celles du menu F10 de « GTA 6 »)", v.Touches == Path.Combine(v.Bin, "bindings.ini") && File.Exists(v.Touches), v.Touches);
+                Verif("la partie du joueur est dans le paquet commun (au moins un fichier)", Directory.Exists(v.Sauvegardes) && Directory.EnumerateFiles(v.Sauvegardes, "*", SearchOption.AllDirectories).Any(), v.Sauvegardes);
+                string t = v.DerniereTaille();
+                Verif("la taille de la dernière partie se lit dans play.log (ou pas encore de partie)", t == "" || Regex.IsMatch(t, @"^\d{3,5}x\d{3,5}$"), t.Length > 0 ? t : "aucune");
+            }
+            return e;
+        }
+
+        // ---------- Les textes d'origine : touches de VODKA, réglages de départ du banc ----------
+
+        // DEFAULT_BINDINGS_INI dans mnk.rs : une chaîne Rust qui commence par « "\ » et une fin de ligne
+        // (sautée, avec les espaces qui suivent) et finit à « "; ».
+        static string DefautDeMnk(string mnk)
+        {
+            if (!File.Exists(mnk)) return null;
+            string s = File.ReadAllText(mnk, Encoding.UTF8).Replace("\r\n", "\n");
+            const string debut = "const DEFAULT_BINDINGS_INI: &str = \"\\\n";
+            int i = s.IndexOf(debut, StringComparison.Ordinal);
+            if (i < 0) return null;
+            i += debut.Length;
+            while (i < s.Length && (s[i] == ' ' || s[i] == '\t')) i++;
+            int j = s.IndexOf("\";", i, StringComparison.Ordinal);
+            if (j < 0) return null;
+            string corps = s.Substring(i, j - i);
+            return corps.Contains("\\") || corps.Contains("\"") ? null : corps;
+        }
+
+        static void Origines(string modele, EtatVodka e)
+        {
+            Titre("Textes d'origine");
+            string mnk = Path.Combine(modele, @"references-copie\vodka-0.6.3-source\vodka-0.6.3\crates\larp-hle\src\modules\gameinput\mnk.rs");
+            string defaut = DefautDeMnk(mnk);
+            Verif("les touches d'origine du launcher sont DEFAULT_BINDINGS_INI de VODKA 0.6.3, à l'octet près", defaut != null && defaut == TouchesVodka.TexteOrigine,
+                defaut == null ? "introuvable dans " + mnk : Encoding.UTF8.GetByteCount(TouchesVodka.TexteOrigine) + " octets, " + TouchesVodka.TexteOrigine.Count(c => c == '\n') + " lignes");
+            foreach (PaquetVodka p in e.Paquets)
+                if (File.Exists(p.Touches)) Ecrire("  " + p.Touches + " : " + (Lu(p.Touches) == TouchesVodka.TexteOrigine ? "les touches d'origine, à l'octet près" : "changé (à la main, ou par le menu F10)"));
+            string depart = Path.Combine(modele, @"references-copie\banc-larp131\depart\settings-vodka.ini");
+            Verif("le settings.ini de départ du launcher est celui du banc, à l'octet près", File.Exists(depart) && File.ReadAllBytes(depart).SequenceEqual(new UTF8Encoding(false).GetBytes(IniVodka.TexteDepart)), depart);
+            var ini = new IniVodka(Path.Combine(Path.GetTempPath(), "absent-" + Guid.NewGuid().ToString("N"), "settings.ini"));
+            Verif("au départ : 2K DLSS Qualité, génération d'images coupée, textures complètes", ini.Image() == ImageVodka.De("1440") && ini.Valeur("frame_generation") == "off" && ini.Valeur("texture_detail") == "full",
+                ini.Valeur("resolution") + ", " + ini.Valeur("upscaler_mode") + ", génération " + ini.Valeur("frame_generation"));
+            foreach (ReglageVodka r in ReglageVodka.Liste)
+            {
+                string val = ini.Valeur(r.Cle);
+                if (val != null && r.Baisses.Contains(val)) Verif("le départ ne baisse pas la qualité (" + r.Cle + ")", false, val);
+            }
+            Verif("aucune valeur de départ ne baisse la qualité de l'image", ReglageVodka.Liste.All(r => ini.Valeur(r.Cle) == null || !r.Baisses.Contains(ini.Valeur(r.Cle))));
+        }
+
+        // ---------- settings.ini ----------
+
+        static void Reglages(string d, EtatVodka e)
+        {
+            Titre("settings.ini (lu et écrit sur des copies)");
+            string dossier = Path.Combine(d, "reglages");
+
+            // Pas encore de fichier : celui du banc, avec l'image choisie.
+            string f0 = Path.Combine(dossier, "absent", "settings.ini");
+            var a = new IniVodka(f0);
+            Verif("sans fichier : le texte de départ, l'image 2K", !a.Existe && a.Texte() == IniVodka.TexteDepart && a.Image() == ImageVodka.De("1440"));
+            a.PoserImage(ImageVodka.De("4k"));
+            a.Ecrire();
+            string attendu = IniVodka.TexteDepart.Replace("resolution = 2560x1440\n", "resolution = 3840x2160\n").Replace("upscaler_mode = quality\n", "upscaler_mode = performance\n");
+            Verif("l'image 4K écrite : seules resolution et upscaler_mode changent", Lu(f0) == attendu && !File.Exists(f0 + ".partiel") && Directory.GetFiles(Path.GetDirectoryName(f0), "settings.ini.sauvegarde-*").Length == 0);
+
+            // Une copie du vrai fichier de la copie de référence (écrit par VODKA).
+            PaquetVodka v = e.De("vodka");
+            if (v != null && File.Exists(v.Reglages))
+            {
+                string f1 = Path.Combine(dossier, "reel", "settings.ini");
+                Directory.CreateDirectory(Path.GetDirectoryName(f1));
+                File.Copy(v.Reglages, f1, true);
+                byte[] original = File.ReadAllBytes(f1);
+                var r = new IniVodka(f1);
+                Verif("la copie du vrai settings.ini se relit à l'identique", r.Erreur == "" && new UTF8Encoding(false).GetBytes(r.Texte()).SequenceEqual(original), original.Length + " octets ; image en service : " + (r.Image() != null ? r.Image().Nom : "autre"));
+                string[] lignesAvant = Lu(f1).Replace("\r\n", "\n").Split('\n');
+                foreach (ImageVodka im in ImageVodka.Toutes)
+                {
+                    r = new IniVodka(f1);
+                    r.PoserImage(im);
+                    r.Ecrire();
+                    var relu = new IniVodka(f1);
+                    string[] lignes = Lu(f1).Replace("\r\n", "\n").Split('\n');
+                    bool resteTel = lignes.Length == lignesAvant.Length && lignes.Zip(lignesAvant, (x, y) => Regex.IsMatch(y, @"^\s*(resolution|upscaler|upscaler_mode)\s*=") || x == y).All(z => z);
+                    Verif("image " + im.Nom + " écrite puis relue ; les autres lignes restent", relu.Image() == im && relu.Valeur("resolution") == im.Taille && relu.Valeur("upscaler_mode") == im.Mode && resteTel);
+                }
+                string[] copies = Directory.GetFiles(Path.GetDirectoryName(f1), "settings.ini.sauvegarde-*");
+                Verif("une seule copie de sauvegarde par session, et c'est l'original", copies.Length == 1 && File.ReadAllBytes(copies[0]).SequenceEqual(original), copies.Length + " copie(s)");
+            }
+            else Ecrire("  (pas de settings.ini dans la copie de référence : essai sur le vrai fichier sauté)");
+
+            // Les règles de file.rs et de Get-IniImage, une par une.
+            string f2 = Path.Combine(dossier, "regles", "settings.ini");
+            Texte(f2, "[picture]\nresolution = 1920x1080\nupscaler = dlss\nupscaler_mode = native\n\n[untested]\ndesired_fps = 60\n");
+            var b = new IniVodka(f2);
+            b.Poser("reflex", "on");
+            Verif("une clé absente va après la dernière ligne de sa section", b.Texte() == "[picture]\nresolution = 1920x1080\nupscaler = dlss\nupscaler_mode = native\nreflex = on\n\n[untested]\ndesired_fps = 60\n");
+            Texte(f2, "[picture]\nresolution = 1920x1080\nresolution = 3840x2160\nupscaler = dlss\nupscaler_mode = performance\n");
+            b = new IniVodka(f2);
+            Verif("deux lignes de la même clé : la dernière compte (comme VODKA)", b.Valeur("resolution") == "3840x2160" && b.Image() == ImageVodka.De("4k"));
+            b.PoserImage(ImageVodka.De("1440"));
+            Verif("l'image remplace chacune de ses lignes (comme Get-IniImage du banc)", b.Texte() == "[picture]\nresolution = 2560x1440\nresolution = 2560x1440\nupscaler = dlss\nupscaler_mode = quality\n");
+            Texte(f2, "﻿[picture]\r\nresolution = 1920x1080 ; commentaire\r\nupscaler = dlss\r\nupscaler_mode = native\r\n");
+            b = new IniVodka(f2);
+            Verif("commentaire en fin de ligne ignoré", b.Valeur("resolution") == "1920x1080" && b.Image() == ImageVodka.De("1080"));
+            b.Poser("frame_rate", "60");
+            b.Ecrire();
+            Verif("marque UTF-8 et fins de ligne CR LF gardées", Lu(f2) == "﻿[picture]\r\nresolution = 1920x1080 ; commentaire\r\nupscaler = dlss\r\nupscaler_mode = native\r\nframe_rate = 60\r\n");
+            Texte(f2, "[audio]\nvolume = 5\n");
+            b = new IniVodka(f2);
+            b.Poser("hdr", "off");
+            Verif("une section absente va à la fin", b.Texte() == "[audio]\nvolume = 5\n\n[picture]\nhdr = off\n" && b.Image() == null);
+            Verif("les quatre images ont les tailles, modes et clés du banc (1080, 1440, 4k, 1440n)", ImageVodka.De("1080").Taille == "1920x1080" && ImageVodka.De("1080").Mode == "native" && ImageVodka.De("2k").Taille == "2560x1440" && ImageVodka.De("1440p").Mode == "quality"
+                && ImageVodka.De("2160p").Taille == "3840x2160" && ImageVodka.De("4K").Mode == "performance" && ImageVodka.De("natif").Cle == "1440n" && ImageVodka.De("1440n").Taille == "2560x1440" && ImageVodka.De("dlaa").Mode == "native"
+                && ImageVodka.De(ImageVodka.ParDefaut).Cle == "1440" && ImageVodka.De("720") == null && string.Join(",", ImageVodka.Toutes.Select(i => i.Cle)) == "1080,1440,4k,1440n");
+            Verif("2K DLSS Qualité et 2K natif se distinguent par le mode (même taille)", ImageVodka.Lue("2560x1440", "dlss", "quality") == ImageVodka.De("1440") && ImageVodka.Lue("2560x1440", "DLSS", "native") == ImageVodka.De("1440n")
+                && ImageVodka.Lue("2560x1440", "dlss", "balanced") == null && ImageVodka.Lue("2560x1440", "fsr", "native") == null && ImageVodka.Lue("1920x1080", "dlss", "native") == ImageVodka.De("1080"));
+
+            // Les valeurs conseillées : jamais une baisse de qualité sur une carte de 16 Go.
+            var grand = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 16L << 30 } };
+            var petit = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 6L << 30 } };
+            Verif("sur une carte de 16 Go, aucun conseil ne baisse la qualité", ReglageVodka.Liste.All(r => !r.Baisses.Contains(r.Conseil(grand)) && r.Choix.Any(c => c[0] == r.Conseil(grand))),
+                string.Join(", ", ReglageVodka.Liste.Select(r => r.Cle + "=" + r.Conseil(grand))));
+            Verif("génération d'images : coupée, conseillée seulement à partir de 60 FPS réels", ReglageVodka.Liste.First(r => r.Cle == "frame_generation").Conseil(grand) == "off" && ReglageVodka.Liste.First(r => r.Cle == "frame_generation").Phrase.Contains("60 FPS réels"));
+            Verif("textures : un niveau plus bas conseillé seulement pour une carte de moins de 7,5 Go (6 Go ici)", ReglageVodka.Liste.First(r => r.Cle == "texture_detail").Conseil(petit) == "1 level down" && ReglageVodka.Liste.First(r => r.Cle == "texture_detail").Conseil(null) == "full");
+            Verif("chaque réglage a sa phrase et son conseil", ReglageVodka.Liste.All(r => r.Phrase.Length > 40 && r.Pourquoi(grand).Length > 0 && r.Pourquoi(null).Length > 0));
+        }
+
+        // ---------- bindings.ini ----------
+
+        static void Touches(string d, EtatVodka e)
+        {
+            Titre("bindings.ini (lu et écrit sur des copies)");
+            string dossier = Path.Combine(d, "touches");
+            var o = new TouchesVodka(Path.Combine(dossier, "absent", "bindings.ini"));
+            Verif("sans fichier : les touches d'origine de VODKA", !o.Existe && o.EstLOrigine() && o.Actions.Count == 35);
+            Verif("touches d'origine lues : Avancer W, Véhicule F, Sauter Espace et X, Concentration Verr. maj et bouton 4, frein à main Espace",
+                string.Join(",", o.De("MoveUp").Jetons) == "W" && string.Join(",", o.De("Y").Jetons) == "F" && string.Join(",", o.De("X").Jetons) == "Space,X"
+                && string.Join(",", o.De("Focus").Jetons) == "CapsLock,Mouse4" && string.Join(",", o.De("Handbrake").Jetons) == "Space" && string.Join(",", o.De("AircraftYawLeft").Jetons) == "Q");
+            Verif("chaque touche d'origine est un nom que VODKA comprend", o.Actions.All(a => a.Origine.All(j => TouchesVodka.Code(j) > 0)));
+
+            PaquetVodka h = e.De("hnh-vodka");
+            string f = Path.Combine(dossier, "copie", "bindings.ini");
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            if (h != null && File.Exists(h.Touches)) File.Copy(h.Touches, f, true);
+            else Texte(f, TouchesVodka.TexteOrigine);
+            string original = Lu(f);
+            var t = new TouchesVodka(f);
+            Verif("la copie du fichier de notre build se lit", t.Erreur == "" && t.Existe, original.Length + " caractères" + (t.EstLOrigine() ? ", les touches d'origine" : ", changées"));
+            TouchesVodka.Action av = t.De("MoveUp");
+            av.Jetons = new List<string> { "Z" };
+            t.PoserAction(av);
+            t.Ecrire();
+            Verif("Avancer = Z : la ligne est remplacée à sa place, le reste tel quel", Lu(f) == Regex.Replace(original, @"(?m)^MoveUp = [^\r\n]*", "MoveUp = Z"));
+            string[] copies = Directory.GetFiles(Path.GetDirectoryName(f), "bindings.ini.sauvegarde-*");
+            Verif("une copie de sauvegarde, l'original", copies.Length == 1 && Lu(copies[0]) == original);
+            TouchesVodka.Action fr = t.De("Handbrake");
+            fr.Jetons = new List<string> { "Space", "B" };
+            bool refuse = false;
+            try { t.PoserAction(fr); } catch (InvalidOperationException) { refuse = true; }
+            Verif("une action à une seule touche refuse une liste", refuse);
+            TouchesVodka.Action ph = t.De("Headlights");
+            ph.Jetons = new List<string> { "Pomme" };
+            refuse = false;
+            try { t.PoserAction(ph); } catch (InvalidOperationException) { refuse = true; }
+            Verif("un nom de touche inconnu de VODKA est refusé (il couperait tout le clavier en jeu)", refuse);
+            ph.Jetons.Clear();
+            t.PoserAction(ph);
+            Verif("une action sans touche s'écrit « none »", Regex.IsMatch(t.Texte(), @"(?m)^Headlights = none\r?$") && t.De("Headlights").Jetons.Count == 0);
+
+            string g = Path.Combine(dossier, "regles", "bindings.ini");
+            Texte(g, "﻿YawLeft = Z\r\nRB = Q\r\nRB = Mouse5\r\naircraft_yaw_left = X\r\nLB = none\r\nLB = Tab\r\nLT = Mouse2\r\nLT = none\r\nEnabled = 0\r\n");
+            var r = new TouchesVodka(g);
+            Verif("alias et dernière ligne d'une action à une touche (aircraft_yaw_left, YawLeft)", string.Join(",", r.De("AircraftYawLeft").Jetons) == "X");
+            Verif("les lignes d'un bouton s'ajoutent (RB = Q puis RB = Mouse5)", string.Join(",", r.De("RB").Jetons) == "Q,Mouse5");
+            Verif("« none » puis une touche, une touche puis « none » : la touche reste", string.Join(",", r.De("LB").Jetons) == "Tab" && string.Join(",", r.De("LT").Jetons) == "Mouse2");
+            Verif("une action absente : rien pour un bouton, sa touche pour une action à une touche, Verr. maj pour Concentration",
+                r.De("MoveUp").Jetons.Count == 0 && string.Join(",", r.De("Handbrake").Jetons) == "Space" && string.Join(",", r.De("Focus").Jetons) == "CapsLock");
+            TouchesVodka.Action yaw = r.De("AircraftYawLeft");
+            yaw.Jetons = new List<string> { "A" };
+            r.PoserAction(yaw);
+            r.Ecrire();
+            Verif("la première ligne (alias compris) est remplacée, les suivantes retirées ; CR LF gardé, marque UTF-8 ôtée (comme VODKA)",
+                Lu(g) == "AircraftYawLeft = A\r\nRB = Q\r\nRB = Mouse5\r\nLB = none\r\nLB = Tab\r\nLT = Mouse2\r\nLT = none\r\nEnabled = 0\r\n");
+            r = new TouchesVodka(g);
+            r.RemettreOrigine();
+            r.Ecrire();
+            var lignesOrigine = TouchesVodka.TexteOrigine.Split('\n').ToList();
+            lignesOrigine.Insert(3, "Enabled = 0");
+            Verif("« Touches d'origine » : le texte de VODKA, la ligne Enabled = 0 gardée (comme son lanceur)", Lu(g) == string.Join("\n", lignesOrigine) && new TouchesVodka(g).Actions.All(x => x.Jetons.SequenceEqual(x.Origine)));
+            r = new TouchesVodka(g);
+            Verif("la souris : sensibilité et axe vertical lus", r.Reglage("AimSensitivity", "MouseSensitivity") == "0.0015" && TouchesVodka.Flag(r.Reglage("InvertY")) == false);
+            r.Poser("AimSensitivity", new[] { "MouseSensitivity" }, "0.002");
+            Verif("la sensibilité écrite à sa place", Regex.Matches(r.Texte(), @"(?m)^AimSensitivity = ").Count == 1 && r.Reglage("AimSensitivity") == "0.002");
+
+            // Les noms de touches : ceux de VODKA (vk_name, key), dans les deux sens.
+            var faux = new List<string>();
+            for (int vk = 1; vk < 255; vk++) { string n = TouchesVodka.NomVodka(vk); if (TouchesVodka.Code(n) != vk) faux.Add(vk.ToString("X2") + "=" + n); }
+            Verif("chaque code de touche a un nom que VODKA relit en ce code", faux.Count == 0, faux.Count == 0 ? "254 codes" : string.Join(", ", faux.Take(10)));
+            string refus;
+            bool reserves = new[] { 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0xDB, 0xDD, 0x5B, 0x2C }.All(vk => TouchesVodka.JetonDe(vk, out refus) == null);
+            Verif("les touches de VODKA (F5 à F10, sensibilité) et de Windows sont refusées", reserves);
+            Verif("Maj, Ctrl, Alt de gauche ou de droite : les deux côtés, comme l'origine", TouchesVodka.JetonDe(0xA1, out refus) == "Shift" && TouchesVodka.JetonDe(0xA2, out refus) == "Ctrl" && TouchesVodka.JetonDe(0xA4, out refus) == "Alt");
+            Verif("les clics restent ; les boutons de côté se prennent", TouchesVodka.JetonDe(1, out refus) == null && TouchesVodka.JetonDe(5, out refus) == "Mouse4" && TouchesVodka.JetonDe(6, out refus) == "Mouse5");
+            Verif("une lettre, Espace, une flèche", TouchesVodka.JetonDe('Z', out refus) == "Z" && TouchesVodka.JetonDe(0x20, out refus) == "Space" && TouchesVodka.JetonDe(0x26, out refus) == "Up");
+        }
+
+        // ---------- La disposition du clavier ----------
+
+        static void Clavier()
+        {
+            Titre("Disposition du clavier (lue dans Windows ; aucune touche n'est prise)");
+            ClavierWindows.Disposition act = ClavierWindows.Active();
+            List<ClavierWindows.Disposition> inst = ClavierWindows.Installees();
+            Ecrire("  active pour ce programme : " + act.Nom + " ; installées : " + string.Join(", ", inst.Select(x => x.Nom)));
+            Verif("la disposition active est lue", act.Code.Length == 8 && act.Genre.Length > 0, act.Nom);
+            Verif("les dispositions installées sont lues, l'active en fait partie", inst.Count >= 1 && inst.Any(x => x.Hkl == act.Hkl), inst.Count + " disposition(s)");
+            foreach (ClavierWindows.Disposition x in inst)
+                Ecrire("  si " + x.Nom + " est active : W = « " + ClavierWindows.Nom("W", x, inst) + " », A = « " + ClavierWindows.Nom("A", x, inst) + " », Q = « " + ClavierWindows.Nom("Q", x, inst) + " », [ = « " + ClavierWindows.Nom("LBracket", x, inst) + " », ] = « " + ClavierWindows.Nom("RBracket", x, inst) + " »");
+            ClavierWindows.Disposition az = inst.FirstOrDefault(x => x.Genre == "AZERTY"), qw = inst.FirstOrDefault(x => x.Genre == "QWERTY");
+            if (az != null && qw != null)
+            {
+                Verif("QWERTY active, AZERTY installée : W se dit « W (Z sur un clavier AZERTY) »", ClavierWindows.Nom("W", qw, inst) == "W (Z sur un clavier AZERTY)", ClavierWindows.Nom("W", qw, inst));
+                Verif("AZERTY active : W se dit « W (Z sur un clavier QWERTY) »", ClavierWindows.Nom("W", az, inst) == "W (Z sur un clavier QWERTY)", ClavierWindows.Nom("W", az, inst));
+                Verif("QWERTY active : A se dit « A (Q sur un clavier AZERTY) »", ClavierWindows.Nom("A", qw, inst) == "A (Q sur un clavier AZERTY)", ClavierWindows.Nom("A", qw, inst));
+            }
+            else Ecrire("  (pas à la fois une disposition AZERTY et une QWERTY sur ce PC : les noms croisés ne sont pas vérifiés)");
+            Verif("touches sans caractère, chiffres, souris", ClavierWindows.Nom("Space", act, inst) == "Espace" && ClavierWindows.Nom("CapsLock", act, inst) == "Verr. maj" && ClavierWindows.Nom("1", act, inst) == "1"
+                && ClavierWindows.Nom("Mouse1", act, inst) == "Clic gauche" && ClavierWindows.Nom("Mouse4", act, inst) == "Bouton de côté 1 (souris)" && ClavierWindows.Nom("Pomme", act, inst) == "Pomme (inconnue de VODKA)");
+        }
+
+        // ---------- Le choix de la version, le paquet commun (revue 37, 3.3 et 3.5 ; D1) ----------
+
+        // Un paquet d'essai, en mémoire seulement (aucun fichier, aucun programme) ; « pret » : rien ne manque.
+        static PaquetVodka Faux(string racine, string cle, string rel, bool pret)
+        {
+            var p = new PaquetVodka { Cle = cle, Nom = cle, Dossier = Path.Combine(racine, rel), Reference = cle == "vodka", NotreBuild = cle == "hnh-vodka" };
+            if (!pret) p.Manques.Add("game-dir.txt");
+            return p;
+        }
+
+        static EtatVodka Etat(bool secours, string banc, params PaquetVodka[] paquets)
+        {
+            var e = new EtatVodka { Secours = secours, BancJouer = banc };
+            e.Paquets.AddRange(paquets);
+            return e;
+        }
+
+        static string Dit(EtatVodka e) { return "base « " + e.Base + " », lancé " + (e.Actif != null ? e.Actif.Cle : "-") + ", commun " + (e.Commun != null ? e.Commun.Cle : "-") + (e.Repli.Length > 0 ? ", repli : " + e.Repli : ""); }
+
+        static void Choix(string modele)
+        {
+            Titre("Choix de la version et paquet commun (paquets d'essai en mémoire, aucun fichier)");
+            string r = Path.Combine(Path.GetTempPath(), "jamais-cree");
+            Func<string, bool, PaquetVodka> v = (cle, pret) => Faux(r, cle, cle == "vodka" ? @"references-copie\vodka-0.6.3" : cle == "hnh-vodka" ? @"outil\hnh-vodka" : @"outil\vodka", pret);
+
+            EtatVodka e = Etat(true, "", v("vodka", false), v("hnh-vodka", false));
+            Vodka.Choisir(e, "");
+            Verif("3.5 : aucun paquet prêt, le secours est là : le secours, pas un paquet incomplet", e.Base == Vodka.Secours && e.Actif == null && !e.ModeVodka && e.Repli.Contains("n'est pas complet") && e.Repli.Contains("secours"), Dit(e));
+            e = Etat(true, "", v("vodka", false), v("hnh-vodka", false));
+            Vodka.Choisir(e, "hnh-vodka");
+            Verif("3.5 : le paquet choisi est incomplet, aucun autre prêt : le secours, et la raison", e.Base == Vodka.Secours && e.Actif == null && e.Repli.StartsWith("« hnh-vodka » n'est pas complet", StringComparison.Ordinal), Dit(e));
+            e = Etat(false, "", v("vodka", false), v("hnh-vodka", false));
+            Vodka.Choisir(e, "");
+            Verif("3.5 : ni paquet prêt ni secours : le paquet incomplet (sa page dit ce qui manque)", e.Base == "vodka" && e.Actif != null && !e.Actif.Pret, Dit(e));
+            e = Etat(true, "", v("vodka", true), v("hnh-vodka", false));
+            Vodka.Choisir(e, "hnh-vodka");
+            Verif("3.5 : le paquet choisi est incomplet, un autre est prêt : l'autre, et la raison", e.Base == "vodka" && e.Actif.Cle == "vodka" && e.Repli.Contains("« hnh-vodka » n'est pas complet") && e.Repli.Contains("« vodka »"), Dit(e));
+            e = Etat(true, "", v("vodka", false), v("hnh-vodka", true));
+            Vodka.Choisir(e, "");
+            Verif("D1 : la copie de référence incomplète, notre build prêt : notre build se lance, la partie reste celle de la référence", e.Actif.Cle == "hnh-vodka" && e.Commun.Cle == "vodka", Dit(e));
+            e = Etat(true, "", v("vodka", true), v("hnh-vodka", true));
+            Vodka.Choisir(e, "hnh-vodka");
+            Verif("3.3 : les deux prêts, hnh-vodka choisi : il se lance, sans repli, la partie commune est celle de vodka", e.Actif.Cle == "hnh-vodka" && e.Commun.Cle == "vodka" && e.Repli == "", Dit(e));
+            Vodka.Choisir(e, "");
+            Verif("3.3 : sans choix, vodka (celle de « GTA 6 »), pas hnh-vodka", e.Base == "vodka" && e.Actif.Cle == "vodka", Dit(e));
+            e = Etat(false, "", v("vodka", true), v("hnh-vodka", true));
+            Vodka.Choisir(e, Vodka.Secours);
+            Verif("« secours » choisi sans secours sur ce PC : le paquet par défaut", e.Base == "vodka" && e.ModeVodka, Dit(e));
+            e = Etat(false, "", v("vodka-publie", true));
+            Vodka.Choisir(e, "");
+            Verif("Autre PC (outil\\vodka seul) : il se lance, et c'est le paquet commun", e.Base == "vodka-publie" && e.Commun == e.Actif && !e.PartieMesuree(e.Actif), Dit(e));
+            e = Etat(false, "", v("vodka-publie", true), v("hnh-vodka", true));
+            Vodka.Choisir(e, "hnh-vodka");
+            Verif("Autre PC avec deux versions, hnh-vodka choisi : la partie commune reste celle d'outil\\vodka", e.Actif.Cle == "hnh-vodka" && e.Commun.Cle == "vodka-publie", Dit(e));
+        }
+
+        // ---------- Les copies protégées de la partie ----------
+
+        static void Sauvegardes(string d)
+        {
+            Titre("Copies protégées de la partie (fichiers d'essai)");
+            string inst = Path.Combine(d, "installation");
+            var p = new PaquetVodka { Cle = "hnh-vodka", Dossier = Path.Combine(inst, "outil", "hnh-vodka") };
+            var quand = new DateTime(2026, 12, 12, 18, 30, 0);
+            SauvegardesVodka.Copie c0 = SauvegardesVodka.Garder(inst, p, "essai", quand);
+            Verif("pas encore de partie ni de réglages : rien à copier, rien de créé", c0.Reussie && c0.Rien && c0.Fichiers == 0 && !Directory.Exists(SauvegardesVodka.Racine(inst, p)));
+            var alea = new Random(3);
+            var b = new byte[300 * 1024];
+            alea.NextBytes(b);
+            Directory.CreateDirectory(Path.Combine(p.Sauvegardes, "profil"));
+            File.WriteAllBytes(Path.Combine(p.Sauvegardes, "partie-0.sav"), b);
+            File.WriteAllBytes(Path.Combine(p.Sauvegardes, "profil", "profil.dat"), b.Take(10000).ToArray());
+            File.WriteAllBytes(Path.Combine(p.Sauvegardes, "vide.dat"), new byte[0]);
+            Texte(p.Reglages, IniVodka.TexteDepart);
+            // (Revue 55, point 2.1 : les options du jeu, storage\, comme sur le PC principal : settings\settings.xml,
+            // cloudcache, GA411_*.)
+            Texte(Path.Combine(p.Options, "settings", "settings.xml"), "<settings><audio volume=\"7\"/></settings>\n");
+            var opt = new byte[20000];
+            alea.NextBytes(opt);
+            Directory.CreateDirectory(Path.Combine(p.Options, "cloudcache"));
+            File.WriteAllBytes(Path.Combine(p.Options, "cloudcache", "GA411_essai"), opt);
+            long octetsOptions = new FileInfo(Path.Combine(p.Options, "settings", "settings.xml")).Length + opt.Length;
+            var originaux = Directory.GetFiles(p.Data, "*", SearchOption.AllDirectories).ToDictionary(x => x, Empreinte);
+            SauvegardesVodka.Copie c1 = SauvegardesVodka.Garder(inst, p, "essai", quand);
+            string detail = "";
+            bool relu = c1.Reussie && SauvegardesVodka.Relire(c1.Dossier, out detail);
+            Verif("la partie, les options du jeu (storage) et settings.ini sont copiés et relus (SHA-256)", c1.Reussie && !c1.Rien && c1.Fichiers == 6 && c1.FichiersPartie == 3 && c1.FichiersOptions == 2 && c1.AvecReglages
+                && c1.Octets == 300 * 1024 + 10000 + octetsOptions + IniVodka.TexteDepart.Length && relu && detail == "6 fichier(s) relus",
+                c1.Fichiers + " fichiers (partie " + c1.FichiersPartie + ", options " + c1.FichiersOptions + "), " + c1.Octets + " octets, dans " + c1.Dossier + " ; relecture : " + detail + (c1.Erreur.Length > 0 ? " ; " + c1.Erreur : ""));
+            Verif("la copie est rangée par paquet et par date", c1.Dossier == Path.Combine(inst, "journal", "sauvegardes-vodka", "hnh-vodka", "20261212-183000-essai") && File.Exists(Path.Combine(c1.Dossier, "saves", "profil", "profil.dat")));
+            string empreintes = File.Exists(Path.Combine(c1.Dossier, "empreintes.txt")) ? Lu(Path.Combine(c1.Dossier, "empreintes.txt")) : "";
+            Verif("2.1 : storage\\ est dans la copie, à l'octet près, et dans ses empreintes", File.Exists(Path.Combine(c1.Dossier, "storage", "settings", "settings.xml"))
+                && File.ReadAllBytes(Path.Combine(c1.Dossier, "storage", "cloudcache", "GA411_essai")).SequenceEqual(opt)
+                && empreintes.Contains(@"storage\settings\settings.xml | ") && empreintes.Contains(@"storage\cloudcache\GA411_essai | " + opt.Length + " | "));
+            string phrase = SauvegardesVodka.Phrase(c1);
+            Verif("2.1 : le résumé dit « partie, options du jeu et settings.ini »", phrase.StartsWith("copie protégée : 3 fichiers de la partie, 2 fichiers des options du jeu et settings.ini, relus, dans ", StringComparison.Ordinal), phrase);
+            SauvegardesVodka.Copie c2 = SauvegardesVodka.Garder(inst, p, "essai", quand);
+            Verif("une deuxième copie à la même seconde ne remplace pas la première", c2.Reussie && c2.Dossier.EndsWith("-essai-2", StringComparison.Ordinal) && SauvegardesVodka.Copies(inst, p).Count == 2);
+            var apres = Directory.GetFiles(p.Data, "*", SearchOption.AllDirectories).ToDictionary(x => x, Empreinte);
+            Verif("les originaux n'ont pas bougé", originaux.Count == apres.Count && originaux.All(k => apres.ContainsKey(k.Key) && apres[k.Key] == k.Value), originaux.Count + " fichiers");
+            byte[] abime = File.ReadAllBytes(Path.Combine(c1.Dossier, "saves", "partie-0.sav"));
+            abime[1000] ^= 0xFF;
+            File.WriteAllBytes(Path.Combine(c1.Dossier, "saves", "partie-0.sav"), abime);
+            Verif("une copie abîmée se voit à la relecture", !SauvegardesVodka.Relire(c1.Dossier, out detail), detail);
+            byte[] abime2 = File.ReadAllBytes(Path.Combine(c2.Dossier, "storage", "cloudcache", "GA411_essai"));
+            abime2[7] ^= 0x01;
+            File.WriteAllBytes(Path.Combine(c2.Dossier, "storage", "cloudcache", "GA411_essai"), abime2);
+            Verif("2.1 : une option abîmée dans la copie se voit aussi à la relecture", !SauvegardesVodka.Relire(c2.Dossier, out detail) && detail.Contains("GA411_essai"), detail);
+
+            // Des options sans partie (le jeu lancé une fois, rien de sauvegardé encore) : copiées quand même.
+            var q = new PaquetVodka { Cle = "vodka-publie", Dossier = Path.Combine(inst, "outil", "vodka") };
+            Texte(Path.Combine(q.Options, "settings", "settings.xml"), "<settings/>\n");
+            SauvegardesVodka.Copie c3 = SauvegardesVodka.Garder(inst, q, "essai", quand);
+            Verif("2.1 : des options sans partie sont copiées ; le résumé dit « pas encore de partie »", c3.Reussie && c3.Rien && c3.FichiersOptions == 1 && c3.Fichiers == 1 && SauvegardesVodka.Relire(c3.Dossier, out detail)
+                && SauvegardesVodka.Phrase(c3).StartsWith("copie protégée : pas encore de partie et 1 fichier des options du jeu, relus, dans ", StringComparison.Ordinal), SauvegardesVodka.Phrase(c3));
+        }
+
+        // ---------- Ce qui empêche de lancer (revue 55, point 2.2) ----------
+
+        static void Occupe()
+        {
+            Titre("Ce qui empêche de lancer : le jeu par son nom exact, le banc par sa ligne de commande (revue 55, 2.2 ; des noms et des lignes d'essai, aucun programme)");
+            Func<string, string, string> g = (nom, ligne) => Vodka.Gene(nom, ligne, "1234");
+            var jeu = new[] { "vodka.exe", "VODKA.EXE", "larp.exe", "victory.exe", "game_scarlett_master.exe" };
+            Verif("2.2 : vodka.exe, larp.exe, victory.exe et game_scarlett_master.exe sont le jeu", jeu.All(n => (g(n, "") ?? "").StartsWith("le jeu tourne déjà (" + n + ", n° 1234)", StringComparison.Ordinal)), string.Join(" ; ", jeu.Select(n => g(n, "") ?? "(rien)")));
+            var pasLeJeu = new[] { "larp_loader-8cd9890776caf881.exe", "larp_hle-0123456789abcdef.exe", "larp_gpu-fedcba9876543210.exe", "vodka-launcher.exe", "VODKA-Setup.exe", "victory-maj.exe" };
+            Verif("2.2 : un essai cargo des équipes (larp_loader-…, larp_hle-…), vodka-launcher.exe et VODKA-Setup.exe ne sont pas le jeu", pasLeJeu.All(n => g(n, "") == null), string.Join(" ; ", pasLeJeu.Where(n => g(n, "") != null)));
+            const string ps = "\"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File ";
+            const string jouer = "\"C:\\GTA6-PC\\references-copie\\banc-larp131\\jouer.ps1\"";
+            Verif("2.2 : jouer.ps1 -Simuler n'est pas une partie en cours", g("powershell.exe", ps + jouer + " -Paquet vodka -Image 1440 -Simuler") == null);
+            Verif("2.2 : jouer.ps1 sans -Simuler est une partie en cours (le banc)", (g("powershell.exe", ps + jouer + " -Paquet vodka -Image 1440") ?? "").StartsWith("le banc ou une partie mesurée tourne (powershell.exe, n° 1234)", StringComparison.Ordinal));
+            Verif("2.2 : lancer-tout.cmd /simuler n'est pas le banc ; LANCER-LE-BANC.cmd l'est",
+                g("cmd.exe", "C:\\WINDOWS\\system32\\cmd.exe /c \"\"C:\\GTA6-PC\\references-copie\\banc-larp131\\lancer-tout.cmd\" /simuler\"") == null
+                && g("cmd.exe", "C:\\WINDOWS\\system32\\cmd.exe /c \"\"C:\\GTA6-PC\\references-copie\\banc-larp131\\LANCER-LE-BANC.cmd\"\"") != null);
+            Verif("2.2 : lancer-suivant.ps1 et preparer-banc.ps1 sont le banc, sauf en simulation",
+                g("powershell.exe", ps + "C:\\GTA6-PC\\references-copie\\banc-larp131\\lancer-suivant.ps1") != null && g("powershell.exe", ps + "C:\\GTA6-PC\\references-copie\\banc-larp131\\preparer-banc.ps1") != null
+                && g("powershell.exe", ps + "C:\\GTA6-PC\\references-copie\\banc-larp131\\lancer-suivant.ps1 -Simuler") == null);
+            Verif("2.2 : seulement powershell.exe et cmd.exe : un éditeur qui a jouer.ps1 ouvert n'est pas le banc",
+                g("notepad.exe", "notepad.exe C:\\GTA6-PC\\references-copie\\banc-larp131\\jouer.ps1") == null && g("Code.exe", "\"C:\\Code\\Code.exe\" " + jouer) == null);
+            Verif("2.2 : l'essai du banc (essai-jouer-sauvegardes.ps1 -SansSimuler) et jouer-nouveau.ps1 ne sont pas jouer.ps1",
+                g("powershell.exe", ps + "C:\\GTA6-PC\\tools\\essais\\essai-jouer-sauvegardes.ps1 -SansSimuler") == null && g("powershell.exe", ps + "C:\\GTA6-PC\\references-copie\\banc-larp131\\jouer-nouveau.ps1") == null);
+            // Ce qui tourne en ce moment sur ce PC, lu dans Windows (pour le compte rendu ; aucun programme n'est touché).
+            Func<List<string>> avant = Vodka.CeQuiTourneEssai;
+            Vodka.CeQuiTourneEssai = null;
+            List<string> maintenant;
+            try { maintenant = Vodka.CeQuiTourne(); } finally { Vodka.CeQuiTourneEssai = avant; }
+            Ecrire("  en ce moment sur ce PC, ce qui empêcherait de lancer : " + (maintenant.Count == 0 ? "rien" : string.Join(" ; ", maintenant)));
+        }
+
+        // ---------- La fin d'un lancement (revue 55, point 2.3) ----------
+
+        static LancementVodka.Resultat Res(int code, bool vu, params string[] lignes)
+        {
+            var r = new LancementVodka.Resultat { Code = code, JeuVu = vu, Lance = true, Debut = new DateTime(2026, 12, 12, 21, 0, 0), Fin = new DateTime(2026, 12, 12, 21, 0, 3), Sortie = @"C:\essai\parties\20261212-210000-partie-vodka.txt" };
+            r.Lignes.AddRange(lignes);
+            return r;
+        }
+
+        static bool SansBloc(LancementVodka.Bilan b)
+        {
+            return !b.Lignes.Any(l => l.Contains("CategoryInfo") || l.Contains("FullyQualifiedErrorId") || l.StartsWith("Au caract", StringComparison.Ordinal) || l.StartsWith("At ", StringComparison.Ordinal) || l.TrimStart().StartsWith("+", StringComparison.Ordinal));
+        }
+
+        static void FinDeLancement()
+        {
+            Titre("La fin d'un lancement (revue 55, 2.3 ; des résultats d'essai, écrits comme PowerShell les écrit)");
+            const string verrou = "une autre partie (jouer.ps1, \"GTA 6\") demarre ou tourne deja : une seule a la fois";
+            LancementVodka.Bilan b = LancementVodka.Finir(Res(1, false,
+                "[jouer] une ligne avant l'erreur",
+                verrou,
+                "Au caractère C:\\GTA6-PC\\references-copie\\banc-larp131\\jouer.ps1:757 : 19",
+                "+ if (-not $pris) { throw 'une autre partie (jouer.ps1, \"GTA 6\") demarr ...",
+                "+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                "    + CategoryInfo          : OperationStopped: (une autre parti...seule a la fois:String) [], RuntimeException",
+                "    + FullyQualifiedErrorId : " + verrou,
+                " "));
+            Verif("2.3 : jouer.ps1 refuse avant le jeu : « Le jeu n'a pas démarré : <son message> », sans le bloc de PowerShell",
+                b.PasDemarre && b.Message == "Le jeu n'a pas démarré : " + verrou + "." && b.Couleur == "Alerte" && SansBloc(b) && b.Lignes.Contains("[jouer] une ligne avant l'erreur")
+                && b.Lignes[0] == "le jeu n'a pas démarré (code 1, après " + Hnh.Texte.Duree(3) + ") : " + verrou, b.Message + " | " + string.Join(" / ", b.Lignes));
+            // Un long message, coupé par PowerShell à 120 colonnes (morceaux finis par une espace).
+            b = LancementVodka.Finir(Res(1, false,
+                "un larp ou un VODKA tourne deja (pid 1234, 5678) : ferme-le, puis relance ; le banc tourne (une serie : ",
+                "lancer-suivant.ps1 ou preparer-banc.ps1) : attends la fin de la serie",
+                "Au caractère C:\\GTA6-PC\\references-copie\\banc-larp131\\",
+                "jouer.ps1:750 : 20",
+                "+ if ($refus.Count) { throw ($refus -join ' ; ') }",
+                "+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                "    + CategoryInfo          : OperationStopped: (un larp ou un V...fin de la serie:String) [], RuntimeException",
+                "    + FullyQualifiedErrorId : un larp ou un VODKA tourne deja (pid 1234, 5678) : ferme-le, puis relance ; le banc tour ",
+                "   ne (une serie : lancer-suivant.ps1 ou preparer-banc.ps1) : attends la fin de la serie"));
+            Verif("2.3 : un message coupé à 120 colonnes est recollé", b.PasDemarre && b.Message == "Le jeu n'a pas démarré : un larp ou un VODKA tourne deja (pid 1234, 5678) : ferme-le, puis relance ; le banc tourne (une serie : lancer-suivant.ps1 ou preparer-banc.ps1) : attends la fin de la serie." && SansBloc(b), b.Message);
+            // Revue 64, point 2.1 : un chemin plus long que la ligne, sans espace, que PowerShell coupe au milieu
+            // d'un mot (119 caractères, pas d'espace à la fin du morceau). Les lignes mesurées par la revue
+            // (long-chemin.txt) ; seul le chemin du script a changé, à longueur égale.
+            const string chemin = @"C:\Jeux\GTA-6-installe-ici\un-dossier-tres-long-sans-aucune-espace-pour-voir-comment-powershell-coupe\outil\vodka\VODKA\D3D12\D3D12Core.dll";
+            string[] coupe = {
+                @"manque : C:\Jeux\GTA-6-installe-ici\un-dossier-tres-long-sans-aucune-espace-pour-voir-comment-powershell-coupe\outil\vo",
+                @"dka\VODKA\D3D12\D3D12Core.dll",
+                @"Au caractère C:\Essais\launcher\essai-tmp\hnh-launcher-essai-1234\vodka\banc\fin-longue\un-dossier-pour-un-long-script\",
+                @"outils\long-chemin.ps1:3 : 1",
+                @"+ throw ('manque : C:\Jeux\GTA-6-installe-ici\un-dossier-tres-long-sans ...",
+                "+ " + new string('~', 69),
+                @"    + CategoryInfo          : OperationStopped: (manque : C:\Jeu...2\D3D12Core.dll:String) [], RuntimeException",
+                @"    + FullyQualifiedErrorId : manque : C:\Jeux\GTA-6-installe-ici\un-dossier-tres-long-sans-aucune-espace-pour-voir-co ",
+                @"   mment-powershell-coupe\outil\vodka\VODKA\D3D12\D3D12Core.dll",
+                " " };
+            b = LancementVodka.Finir(Res(1, false, coupe));
+            Verif("2.1 (revue 64) : un chemin coupé au milieu d'un mot (119 caractères, sans espace) est recollé : « Le jeu n'a pas démarré : manque : <tout le chemin>. »",
+                coupe[0].Length == 119 && coupe[2].Length == 119 && coupe[7].Length == 119 && b.PasDemarre && b.Message == "Le jeu n'a pas démarré : manque : " + chemin + "." && SansBloc(b)
+                && !b.Lignes.Any(l => l == coupe[0] || l == coupe[1]), b.Message + " | " + string.Join(" / ", b.Lignes));
+            // Une ligne écrite juste avant l'erreur, elle aussi de toute la largeur : elle reste à part.
+            string pleine = "[jouer] " + new string('-', 111);
+            b = LancementVodka.Finir(Res(1, false, new[] { pleine }.Concat(coupe).ToArray()));
+            Verif("2.1 (revue 64) : une ligne de toute la largeur écrite juste avant le message reste à part (dans le résumé, pas dans le bandeau)",
+                pleine.Length == 119 && b.Message == "Le jeu n'a pas démarré : manque : " + chemin + "." && b.Lignes.Contains(pleine), b.Message);
+            // L'erreur d'une commande (pas un « throw » : FullyQualifiedErrorId ne redit pas le message), coupée au
+            // milieu du chemin : à 120 colonnes, puis à 100 (la largeur est lue sur la ligne « Au caractère »,
+            // coupée elle aussi au milieu du chemin du script).
+            string commande = "Get-Content : Impossible de trouver le chemin d'accès « " + chemin + " », car il n'existe pas.";
+            string[] fin = {
+                "+ Get-Content -LiteralPath $f",
+                "+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                @"    + CategoryInfo          : ObjectNotFound: (C:\Jeux\GTA-6-...\D3D12Core.dll:String) [Get-Content], ItemNotFoundException",
+                "    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand" };
+            b = LancementVodka.Finir(Res(1, false, new[] { "[jouer] une ligne avant l'erreur", commande.Substring(0, 119), commande.Substring(119), @"Au caractère C:\GTA6-PC\references-copie\banc-larp131\jouer.ps1:120 : 5" }.Concat(fin).ToArray()));
+            bool bon = commande.Length > 119 && commande.Length < 238 && commande[118] != ' ' && commande[119] != ' '
+                && b.Message == "Le jeu n'a pas démarré : " + commande && b.Lignes.Contains("[jouer] une ligne avant l'erreur");
+            string position = @"Au caractère C:\Essais\un-dossier-d-essai-assez-long-pour-depasser-la-largeur-d-une-console-etroite\banc\jouer.ps1:120 : 5";
+            // (À 100 colonnes : 99 caractères au milieu du chemin, puis la fin du chemin et son espace, puis le reste.)
+            int espace = commande.IndexOf(' ', 99);
+            b = LancementVodka.Finir(Res(1, false, new[] { "[jouer] une ligne avant l'erreur", commande.Substring(0, 99), commande.Substring(99, espace - 98), commande.Substring(espace + 1), position.Substring(0, 99), position.Substring(99) }.Concat(fin).ToArray()));
+            bon = bon && commande[98] != ' ' && commande[99] != ' ' && espace - 98 <= 99 && position.Length > 99 && position[98] != ' ' && position[99] != ' '
+                && b.Message == "Le jeu n'a pas démarré : " + commande && b.Lignes.Contains("[jouer] une ligne avant l'erreur");
+            Verif("2.1 (revue 64) : l'erreur d'une commande, coupée au milieu d'un mot, est recollée aussi (console de 120 colonnes, puis de 100)", bon, b.Message);
+            // Write-Error : « <script>.ps1 : <message> » ; PowerShell en anglais : « At … char: ».
+            b = LancementVodka.Finir(Res(1, false,
+                "C:\\Jeux\\GTA 6\\outil\\vodka\\VODKA\\launch-banc.ps1 : manque C:\\Jeux\\GTA 6\\outil\\vodka\\VODKA\\vodka.exe",
+                "At line:1 char:1",
+                "+ & 'C:\\Jeux\\GTA 6\\outil\\vodka\\VODKA\\launch-banc.ps1'",
+                "+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                "    + CategoryInfo          : NotSpecified: (:) [Write-Error], WriteErrorException",
+                "    + FullyQualifiedErrorId : Microsoft.PowerShell.Commands.WriteErrorException,launch-banc.ps1"));
+            Verif("2.3 : Write-Error et PowerShell en anglais : le message seul, sans le nom du script", b.PasDemarre && b.Message == "Le jeu n'a pas démarré : manque C:\\Jeux\\GTA 6\\outil\\vodka\\VODKA\\vodka.exe." && SansBloc(b), b.Message);
+            b = LancementVodka.Finir(Res(1, false));
+            Verif("2.3 : rien d'écrit : « Le jeu n'a pas démarré (code de sortie 1) »", b.PasDemarre && b.Message.StartsWith("Le jeu n'a pas démarré (code de sortie 1)", StringComparison.Ordinal), b.Message);
+            b = LancementVodka.Finir(Res(-1073741819, false, "VODKA 0.6.3 (skuza) : C:\\Jeux\\VODKA\\vodka.exe", "fin, code -1073741819"));
+            Verif("2.3 : le jeu s'arrête avant sa fenêtre, sans erreur de PowerShell : sa dernière ligne", b.PasDemarre && b.Message == "Le jeu n'a pas démarré : fin, code -1073741819." && b.Lignes.Contains("VODKA 0.6.3 (skuza) : C:\\Jeux\\VODKA\\vodka.exe"), b.Message);
+            b = LancementVodka.Finir(Res(0, true, "fin, code 0"));
+            Verif("la fenêtre vue, code 0 : « Partie terminée » (bon)", !b.PasDemarre && b.Message.StartsWith("Partie terminée (code de sortie 0)", StringComparison.Ordinal) && b.Couleur == "Bon" && b.Lignes.Contains("fin, code 0"), b.Message);
+            b = LancementVodka.Finir(Res(3, true, "fin, code 3"));
+            Verif("la fenêtre vue, puis un code autre que 0 : « Partie terminée (code de sortie 3) » (alerte), pas « n'a pas démarré »", !b.PasDemarre && b.Message.StartsWith("Partie terminée (code de sortie 3)", StringComparison.Ordinal) && b.Couleur == "Alerte", b.Message);
+            b = LancementVodka.Finir(Res(0, false, "fin, code 0"));
+            Verif("code 0 sans fenêtre vue : « s'est arrêté sans ouvrir sa fenêtre » (alerte)", !b.PasDemarre && b.Message.StartsWith("Le jeu s'est arrêté sans ouvrir sa fenêtre", StringComparison.Ordinal) && b.Couleur == "Alerte", b.Message);
+            // Une longue partie dont la fenêtre n'aurait pas été vue, finie sur une erreur du banc : jamais « n'a pas
+            // démarré » (au-delà de LancementVodka.DureePartie, 3 min) ; le message de l'erreur, sans son bloc.
+            const string manifeste = "le manifeste n'a pas pu etre garde";
+            LancementVodka.Resultat longue = Res(1, false, "[jouer] la partie est finie", manifeste,
+                "Au caractère C:\\GTA6-PC\\references-copie\\banc-larp131\\jouer.ps1:900 : 5",
+                "+ throw '" + manifeste + "'",
+                "+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                "    + CategoryInfo          : OperationStopped: (le manifeste n...pu etre garde:String) [], RuntimeException",
+                "    + FullyQualifiedErrorId : " + manifeste);
+            longue.Fin = longue.Debut.AddMinutes(40);
+            b = LancementVodka.Finir(longue);
+            Verif("2.3 : 40 min sans fenêtre vue, puis une erreur : « Partie terminée (code de sortie 1) : <l'erreur> », pas « n'a pas démarré »",
+                !b.PasDemarre && b.Message == "Partie terminée (code de sortie 1) : " + manifeste + ". Le résumé est dans « Lancement »." && b.Couleur == "Alerte", b.Message);
+            var r = Res(-1, false);
+            r.Erreur = "accès refusé";
+            b = LancementVodka.Finir(r);
+            var r2 = Res(-1, false);
+            r2.Detache = true;
+            LancementVodka.Bilan b2 = LancementVodka.Finir(r2);
+            Verif("lancement impossible, ou le launcher n'attend plus : comme avant", b.Message == "Le jeu n'a pas pu être lancé : accès refusé" && b.Couleur == "Mauvais" && b2.Message.StartsWith("Le launcher n'attend plus le jeu", StringComparison.Ordinal), b.Message + " | " + b2.Message);
+        }
+
+        // ---------- Un autre PC : nom, version, textes (revue 55, points 2.5 et 2.6) ----------
+
+        static void UnAutrePc(string d)
+        {
+            Titre("Un autre PC : nom et version du paquet installé, textes (revue 55, 2.5 et 2.6)");
+            // (Des dossiers d'essai : Vodka.Lire ne fait que regarder.)
+            PaquetVodka sans = Vodka.Lire("vodka-publie", Path.Combine(d, "autre-pc-sans-build", "outil", "vodka"), Vodka.NomPublie);
+            Verif("2.5 : sans BUILD.txt, « VODKA 0.6.3 (installé par le launcher) », « VODKA 0.6.3 (skuza), tel qu'il est livré »",
+                sans.Nom == "VODKA 0.6.3 (installé par le launcher)" && sans.Version == "VODKA 0.6.3 (skuza), tel qu'il est livré" && !sans.NotreBuild && !sans.Version.Contains("BUILD.txt"), sans.Nom + " ; " + sans.Version);
+            string avecBuild = Path.Combine(d, "autre-pc-avec-build", "outil", "vodka");
+            Texte(Path.Combine(avecBuild, "BUILD.txt"), "HNH build\ncommit 5ebc7a0b ; identifiant hnh-vodka-5ebc7a0b ; compile le 2026-12-12 16:31\n");
+            PaquetVodka avec = Vodka.Lire("vodka-publie", avecBuild, Vodka.NomPublie);
+            Verif("2.5 : avec BUILD.txt (le jour où le paquet publié sera notre build) : notre build, son commit",
+                avec.NotreBuild && avec.Nom == "HNH build (installé par le launcher)" && avec.Version.StartsWith("HNH build sur VODKA 0.6.3, commit 5ebc7a0b, compilé le ", StringComparison.Ordinal), avec.Nom + " ; " + avec.Version);
+            string autrePc = Path.Combine(Path.GetTempPath(), "jamais-cree", "autre-PC");
+            EtatVodka f = Etat(false, "", Faux(autrePc, "vodka-publie", @"outil\vodka", true));
+            Vodka.Choisir(f, "");
+            string note = VuePrincipale.NoteBase(f);
+            Verif("2.6 : sur un autre PC, la note de la version ne parle ni du secours ni de notre build", note.Contains("VODKA 0.6.3, de skuza") && !note.Contains("secours") && !note.Contains("Notre build") && !note.Contains("toutes les versions"), note);
+            EtatVodka l = Etat(true, "x", Faux(autrePc, "vodka", @"references-copie\vodka-0.6.3", true), Faux(autrePc, "hnh-vodka", @"outil\hnh-vodka", true));
+            l.VersionSecours = "HNH-2026.12.05.2";
+            Vodka.Choisir(l, "");
+            note = VuePrincipale.NoteBase(l);
+            Verif("2.6 : sur le PC principal, la note garde notre build, la partie commune et le secours", note.Contains("Notre build") && note.Contains("toutes les versions VODKA") && note.Contains("Le secours est l'ancienne version (HNH-2026.12.05.2)"), note);
+            var grand = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 16L << 30 } };
+            var huit = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 8L << 30 } };
+            string cg = ImageVodka.Conseil(grand), c8 = ImageVodka.Conseil(huit), c0 = ImageVodka.Conseil(null);
+            Verif("2.6 : le conseil d'image vient de la carte de ce PC (16 Go : les quatre ; 8 Go : 2K DLSS Qualité ou 1080p DLAA ; inconnue : 2K DLSS Qualité)",
+                cg.Contains("carte de 16 Go") && cg.Contains("les quatre images") && c8.Contains("carte de 8 Go") && c8.Contains("2K DLSS Qualité ou 1080p DLAA") && c0.Contains("2K DLSS Qualité pour commencer")
+                && new[] { cg, c8, c0 }.All(x => x.EndsWith("C'est ton choix à chaque partie.", StringComparison.Ordinal) && !x.Contains("piste de FPS")), cg + " | " + c8 + " | " + c0);
+        }
+
+        // ---------- Les commandes de lancement (construites, pas lancées) ----------
+
+        static void Commandes(string modele, EtatVodka e)
+        {
+            Titre("Commandes de lancement (construites seulement ; revue 37, 3.1 et 3.2)");
+            PaquetVodka h = e.De("hnh-vodka"), v = e.De("vodka");
+            if (h == null || v == null || e.BancJouer.Length == 0) { Verif("les deux paquets et le banc sont là pour construire les commandes du PC principal", false); return; }
+            const string tete = "-NoProfile -ExecutionPolicy Bypass -File \"";
+            string banc = Path.GetDirectoryName(e.BancJouer);
+
+            // PC principal : jouer.ps1 -Paquet -Image, la partie est mesurée.
+            LancementVodka.Commande c = LancementVodka.Partie(e, v, ImageVodka.De("1440"), "2560x1440", false);
+            Ecrire("  PC principal, « Continuer ma partie » : " + c.Texte);
+            Verif("3.1, PC principal : « Continuer ma partie » lance jouer.ps1 -Paquet vodka -Image 1440 (partie mesurée), dans le dossier du banc",
+                c.Programme.EndsWith("powershell.exe", StringComparison.OrdinalIgnoreCase) && c.Arguments == tete + e.BancJouer + "\" -Paquet vodka -Image 1440" && c.Dossier == banc, c.Arguments);
+            c = LancementVodka.Partie(e, v, ImageVodka.De("1440n"), "2560x1440", false);
+            Verif("3.1 : le 2K natif passe -Image 1440n", c.Arguments.EndsWith("-Paquet vodka -Image 1440n", StringComparison.Ordinal), c.Arguments);
+            c = LancementVodka.Partie(e, h, ImageVodka.De("4k"), "3840x2160", false);
+            Verif("3.1 : notre build choisi : -Paquet hnh-vodka (la partie commune lui est passée par le banc, D1)", c.Arguments == tete + e.BancJouer + "\" -Paquet hnh-vodka -Image 4k" && !c.Arguments.Contains("-Reglages"), c.Arguments);
+            c = LancementVodka.Partie(e, v, null, "1600x900", false);
+            Verif("3.1 : une image hors des quatre : le banc reçoit le 2K DLSS Qualité", c.Arguments.EndsWith("-Paquet vodka -Image 1440", StringComparison.Ordinal), c.Arguments);
+            c = LancementVodka.Partie(e, v, ImageVodka.De("1080"), "1920x1080", true);
+            Verif("en essai seulement : -Simuler à la fin", c.Arguments.EndsWith("-Image 1080 -Simuler", StringComparison.Ordinal));
+            var pub = Faux(modele, "vodka-publie", @"outil\vodka", true);
+            c = LancementVodka.Partie(e, pub, ImageVodka.De("1440"), "2560x1440", false);
+            Verif("PC principal, une version que le banc ne connaît pas : son lanceur en direct, avec la partie, les touches et l'image communes",
+                c.Arguments == tete + pub.Lanceur + "\" -Reglages \"LARP_DATA_DIR=" + Path.Combine(v.Dossier, "data") + ",LARP_MNK_BINDINGS=" + v.Touches + ",LARP_RESOLUTION=2560x1440\"" && c.Dossier == pub.Bin, c.Arguments);
+
+            // Autre PC (pas de banc) : le paquet installé, en direct, sans mesure.
+            string autrePc = Path.Combine(Path.GetTempPath(), "jamais-cree", "autre-PC");
+            EtatVodka f = Etat(false, "", Faux(autrePc, "vodka-publie", @"outil\vodka", true));
+            Vodka.Choisir(f, "");
+            c = LancementVodka.Partie(f, f.Actif, ImageVodka.De("1440"), "2560x1440", false);
+            Ecrire("  Autre PC, « Continuer ma partie » : " + c.Texte);
+            Verif("3.1, autre PC : « Continuer ma partie » lance launch-banc.ps1 du paquet installé, sans banc ni réglage de plus",
+                c.Arguments == tete + f.Actif.Lanceur + "\"" && c.Dossier == f.Actif.Bin && !c.Arguments.Contains("jouer.ps1"), c.Arguments);
+            f = Etat(false, "", Faux(autrePc, "vodka-publie", @"outil\vodka", true), Faux(autrePc, "hnh-vodka", @"outil\hnh-vodka", true));
+            Vodka.Choisir(f, "hnh-vodka");
+            c = LancementVodka.Partie(f, f.Actif, ImageVodka.De("4k"), "3840x2160", false);
+            Verif("autre PC, une deuxième version choisie : la partie, les touches et l'image communes lui sont passées (D1)",
+                c.Arguments == tete + f.Actif.Lanceur + "\" -Reglages \"LARP_DATA_DIR=" + Path.Combine(autrePc, "outil", "vodka", "data") + ",LARP_MNK_BINDINGS=" + f.Commun.Touches + ",LARP_RESOLUTION=3840x2160\"", c.Arguments);
+            c = LancementVodka.Partie(f, f.Actif, null, "autre", false);
+            Verif("   une taille illisible n'est pas passée (VODKA garde la sienne)", c.Arguments.EndsWith(",LARP_MNK_BINDINGS=" + f.Commun.Touches + "\"", StringComparison.Ordinal), c.Arguments);
+            f = Etat(false, "", Faux(Path.Combine(autrePc, "a,b"), "vodka-publie", @"outil\vodka", true), Faux(autrePc, "hnh-vodka", @"outil\hnh-vodka", true));
+            Vodka.Choisir(f, "hnh-vodka");
+            bool refuse = false;
+            string dit = "";
+            try { LancementVodka.Partie(f, f.Actif, ImageVodka.De("1440"), "2560x1440", false); } catch (InvalidOperationException x) { refuse = true; dit = x.Message; }
+            Verif("   un chemin commun avec une virgule est refusé, plutôt que coupé ; le message dit pourquoi (revue 55, 3.2)", refuse && dit.Contains("contient une virgule, un guillemet ou un %") && dit.EndsWith("elle ne peut pas lui être passée", StringComparison.Ordinal), dit);
+            // Revue 55, remarque 3.1 : un % dans un chemin qui passe par « cmd /c » (cmd y développerait %NOM%).
+            f = Etat(false, "", Faux(Path.Combine(autrePc, "a%TEMP%b"), "vodka-publie", @"outil\vodka", true));
+            Vodka.Choisir(f, "");
+            refuse = false; dit = "";
+            try { LancementVodka.Partie(f, f.Actif, ImageVodka.De("1440"), "2560x1440", false); } catch (InvalidOperationException x) { refuse = true; dit = x.Message; }
+            Verif("   3.1 : un dossier du jeu avec un % est refusé (cmd le développerait), avec la raison", refuse && dit.StartsWith("le chemin du jeu contient un % (", StringComparison.Ordinal), dit);
+            EtatVodka bancPct = Etat(false, Path.Combine(autrePc, "100%", "jouer.ps1"), Faux(autrePc, "vodka", @"references-copie\vodka-0.6.3", true));
+            Vodka.Choisir(bancPct, "");
+            refuse = false; dit = "";
+            try { LancementVodka.Partie(bancPct, bancPct.Actif, ImageVodka.De("1440"), "2560x1440", true); } catch (InvalidOperationException x) { refuse = true; dit = x.Message; }
+            Verif("   3.1 : un banc dans un dossier avec un % est refusé aussi", refuse && dit.StartsWith("le chemin du banc contient un % (", StringComparison.Ordinal), dit);
+
+            // « Partie de mesure (bateau) » : -Partie depart (revue 37, 3.2).
+            LancementVodka.Commande m = LancementVodka.Mesure(e, h, ImageVodka.De("4k"), false);
+            Ecrire("  « Partie de mesure (bateau) » : " + m.Texte);
+            Verif("3.2 : « Partie de mesure (bateau) » lance jouer.ps1 -Paquet hnh-vodka -Image 4k -Partie depart", m.Arguments == tete + e.BancJouer + "\" -Paquet hnh-vodka -Image 4k -Partie depart", m.Arguments);
+            refuse = false;
+            try { LancementVodka.Mesure(e, pub, ImageVodka.De("1440"), true); } catch (InvalidOperationException) { refuse = true; }
+            Verif("le banc ne prend que les paquets qu'il connaît (hnh-vodka, vodka)", refuse);
+            refuse = false;
+            try { LancementVodka.Mesure(Etat(false, "", v), v, ImageVodka.De("1440"), true); } catch (InvalidOperationException) { refuse = true; }
+            Verif("sans banc, pas de partie de mesure", refuse);
+            string fs = LancementVodka.FichierSortie(h, "partie", new DateTime(2026, 12, 12, 18, 40, 5));
+            Verif("ce qu'écrit une partie va dans les données du launcher", fs == Path.Combine(Chemins.DonneesAppli, "parties", "20261212-184005-partie-hnh-vodka.txt"), fs);
+        }
+
+        // ---------- Les mots du launcher contre jouer.ps1 (jouer.ps1 -Simuler) ----------
+
+        static string Ligne(List<string> lignes, string debut) { return lignes.FirstOrDefault(l => l.StartsWith(debut, StringComparison.Ordinal)) ?? ""; }
+
+        // Le nom que jouer.ps1 donne à chaque image (son tableau $images).
+        static readonly Dictionary<string, string> NomsDuBanc = new Dictionary<string, string>
+        {
+            { "1080", "1080p (DLAA)" }, { "1440", "2K 1440p (DLSS Qualite)" }, { "4k", "4K 2160p (DLSS Performance)" }, { "1440n", "2K 1440p natif (DLAA)" },
+        };
+
+        static List<string> Simuler(LancementVodka.Commande c, PaquetVodka p, string f, out int code)
+        {
+            LancementVodka.Resultat r = LancementVodka.Lancer(c, p.Exe, f, null, null, CancellationToken.None);
+            code = r.Erreur != null ? -1 : r.Code;
+            lock (r.Lignes) return r.Lignes.ToList();
+        }
+
+        static void Banc(string d, EtatVodka e)
+        {
+            Titre("Les mots du launcher contre jouer.ps1 (jouer.ps1 -Simuler, sur les vrais fichiers, rien d'écrit)");
+            if (e.BancJouer.Length == 0) { Ecrire("  (pas de banc sur ce PC : sauté)"); return; }
+            PaquetVodka v = e.De("vodka"), h = e.De("hnh-vodka");
+            if (v == null || !v.Pret) { Verif("la copie de référence est là pour simuler", false); return; }
+            int code;
+            foreach (ImageVodka im in ImageVodka.Toutes)
+            {
+                List<string> l = Simuler(LancementVodka.Partie(e, v, im, im.Taille, true), v, Path.Combine(d, "banc", "vodka-" + im.Cle + ".txt"), out code);
+                string image = Ligne(l, "[simuler] Image : "), ecrit = Ligne(l, "[simuler] remettrait ");
+                bool bon = code == 0 && image.StartsWith("[simuler] Image : " + NomsDuBanc[im.Cle] + " (donnee au lancement", StringComparison.Ordinal)
+                    && ecrit.Contains("ecrirait : resolution = " + im.Taille + " ; upscaler_mode = " + im.Mode);
+                Verif("3.1 : jouer.ps1 comprend -Paquet vodka -Image " + im.Cle + " et écrira " + im.Taille + " en " + im.Mode, bon, "code " + code + " ; " + image + (bon ? "" : " ; " + ecrit + " ; sortie : " + string.Join(" / ", l.Take(14))));
+                if (im.Cle == ImageVodka.ParDefaut)
+                {
+                    string partie = Ligne(l, "[simuler] Partie : ");
+                    Verif("3.1 : sur le PC principal, « Continuer ma partie » reprend sa partie (jouer.ps1 le dit)", partie.StartsWith("[simuler] Partie : reprend ", StringComparison.Ordinal), partie);
+                }
+            }
+            if (h != null && h.Pret)
+            {
+                List<string> l = Simuler(LancementVodka.Partie(e, h, ImageVodka.De("1440"), "2560x1440", true), h, Path.Combine(d, "banc", "hnh-vodka-1440.txt"), out code);
+                Verif("3.1 : jouer.ps1 comprend -Paquet hnh-vodka -Image 1440", code == 0 && Ligne(l, "[simuler] Image : ").StartsWith("[simuler] Image : " + NomsDuBanc["1440"], StringComparison.Ordinal), "code " + code);
+                string partie = Ligne(l, "[simuler] Partie : ");
+                Ecrire("  D1 (banc, tâche 47) : avec hnh-vodka, " + (partie.StartsWith("[simuler] Partie : reprend ", StringComparison.Ordinal) ? "jouer.ps1 reprend la partie commune" : "jouer.ps1 ne reprend pas encore la partie commune") + " : " + partie);
+            }
+            List<string> m = Simuler(LancementVodka.Mesure(e, v, ImageVodka.De("1440"), true), v, Path.Combine(d, "banc", "vodka-depart.txt"), out code);
+            string depart = Ligne(m, "[simuler] Partie : ");
+            Verif("3.2 : jouer.ps1 comprend -Partie depart (la partie repart du bateau)", code == 0 && depart.Contains("bateau"), "code " + code + " ; " + depart);
+            bool range = m.Any(x => x.Contains("avant-depart"));
+            Ecrire("  4.1 (banc, tâche 47) : avec « depart », jouer.ps1 " + (range ? "rangerait encore la partie du joueur (avant-depart)" : "ne range pas la partie du joueur") + " ; bouton « Partie de mesure (bateau) » " + (e.DepartSur ? "proposé" : "pas proposé") + " (« " + Vodka.MarqueDepartSur + " » " + (e.DepartSur ? "" : "absent ") + "dans jouer.ps1)");
+            Verif("le bouton « Partie de mesure (bateau) » n'est proposé que si « depart » ne range plus la partie du joueur", !e.DepartSur || !range, e.DepartSur ? "proposé" : "pas proposé");
+
+            // Revue 55, point 2.3, de bout en bout : un vrai refus de jouer.ps1, sur un mot qu'il ne comprend pas
+            // (« -Image 720 ») ; il refuse en lisant ses mots, avant toute action, et -Simuler reste sur la ligne.
+            LancementVodka.Commande refus = LancementVodka.Partie(e, v, ImageVodka.De("1440"), "2560x1440", true);
+            refus.Arguments = refus.Arguments.Replace(" -Image 1440 ", " -Image 720 ");
+            if (!refus.Arguments.EndsWith(" -Simuler", StringComparison.Ordinal) || refus.Arguments.IndexOf(" -Image 720 ", StringComparison.Ordinal) < 0)
+            {
+                Verif("2.3 de bout en bout : la commande du refus garde -Simuler", false, refus.Texte);
+                return;
+            }
+            LancementVodka.Resultat rr = LancementVodka.Lancer(refus, v.Exe, Path.Combine(d, "banc", "vodka-refus-720.txt"), null, null, CancellationToken.None);
+            LancementVodka.Bilan br = LancementVodka.Finir(rr);
+            Verif("2.3 de bout en bout : jouer.ps1 refuse « -Image 720 » ; le launcher dit « Le jeu n'a pas démarré : pas compris : 720 (…) », sans le bloc de PowerShell",
+                rr.Erreur == null && rr.Code == 1 && !rr.JeuVu && br.PasDemarre && SansBloc(br) && br.Couleur == "Alerte"
+                && br.Message.StartsWith("Le jeu n'a pas démarré : pas compris : 720 (paquet : vodka, hnh-vodka, ", StringComparison.Ordinal) && br.Message.EndsWith(" ou depart).", StringComparison.Ordinal),
+                "code " + rr.Code + " ; " + br.Message + " | " + string.Join(" / ", br.Lignes));
+        }
+
+        // Revue 64, point 2.1, de bout en bout : les « il manque un fichier » de launch-banc.ps1 et de jouer.ps1
+        // (leurs lignes « if (-not (Test-Path -LiteralPath $x)) { throw … } », lues dans les vrais scripts), avec
+        // un long chemin sans espace, écrits par un vrai PowerShell lancé comme le launcher le lance. Seule cette
+        // ligne est reprise, dans un petit script du dossier d'essai : rien d'autre de ces scripts ne tourne (ni
+        // le jeu, ni le banc), et le chemin qui manque est dans le dossier d'essai. Le message attendu est celui
+        // que PowerShell calcule lui-même (l'expression du « throw », écrite dans un fichier juste avant).
+        static void MessagesLongs(string d, EtatVodka e)
+        {
+            Titre("Un long chemin coupé au milieu d'un mot, de bout en bout (revue 64, 2.1 : les « throw » de launch-banc.ps1 et de jouer.ps1, par un vrai PowerShell)");
+            PaquetVodka v = e.De("vodka");
+            var scripts = new List<string>();
+            if (v != null && File.Exists(v.Lanceur)) scripts.Add(v.Lanceur);
+            if (e.BancJouer.Length > 0 && File.Exists(e.BancJouer)) scripts.Add(e.BancJouer);
+            if (scripts.Count == 0) { Ecrire("  (ni launch-banc.ps1 ni jouer.ps1 ici : sauté)"); return; }
+            string dossier = Path.Combine(d, "banc", "fin-longue");
+            Directory.CreateDirectory(dossier);
+            string loin = Path.Combine(dossier, "un-dossier-tres-long-sans-aucune-espace-pour-voir-comment-powershell-coupe-un-chemin", "outil", "vodka", "VODKA");
+            string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+            foreach (string s in scripts)
+            {
+                string[] lignes = File.ReadAllLines(s);
+                int trouvees = 0;
+                for (int i = 0; i < lignes.Length; i++)
+                {
+                    Match m = Regex.Match(lignes[i], @"^\s*if \(-not \(Test-Path -LiteralPath \$(\w+)\)\) \{ throw (.+?) \}\s*$");
+                    if (!m.Success) continue;
+                    trouvees++;
+                    string nom = Path.GetFileName(s) + ":" + (i + 1), cle = Path.GetFileNameWithoutExtension(s) + "-" + (i + 1);
+                    string variable = m.Groups[1].Value;
+                    string manque = Path.Combine(loin, variable == "gameFile" ? "game-dir.txt" : variable == "title" ? "game_scarlett_master.exe" : Path.Combine("D3D12", "D3D12Core.dll"));
+                    // (Revue 64 bis, 6.1 : la ligne seule, puis après un Write-Host de toute la largeur (119 caractères)
+                    // juste avant le « throw » : cette ligne reste à part, elle ne se colle pas devant le message.)
+                    string pleine = "[jouer] " + new string('-', 111);
+                    foreach (bool avecPleine in new[] { false, true })
+                    {
+                        string cleV = cle + (avecPleine ? "-ligne-pleine" : "");
+                        string essai = Path.Combine(dossier, cleV + ".ps1"), attendu = Path.Combine(dossier, cleV + "-message.txt");
+                        File.WriteAllText(essai, "# Essai du launcher (revue 64, point 2.1" + (avecPleine ? ", et 6.1 : une ligne pleine juste avant" : "") + ") : la ligne " + nom + ", seule, avec un long chemin qui manque.\r\n"
+                            + "$ErrorActionPreference = 'Stop'\r\n"
+                            + "$" + variable + " = '" + manque.Replace("'", "''") + "'\r\n"
+                            + "[System.IO.File]::WriteAllText('" + attendu.Replace("'", "''") + "', " + m.Groups[2].Value + ", (New-Object System.Text.UTF8Encoding($false)))\r\n"
+                            + (avecPleine ? "Write-Host '" + pleine + "'\r\n" : "")
+                            + lignes[i].Trim() + "\r\n", new UTF8Encoding(true));
+                        var c = new LancementVodka.Commande { Programme = ps, Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + essai + "\"", Dossier = dossier };
+                        LancementVodka.Resultat r = LancementVodka.Lancer(c, Path.Combine(loin, "vodka.exe"), Path.Combine(dossier, cleV + "-sortie.txt"), null, null, CancellationToken.None);
+                        LancementVodka.Bilan b = LancementVodka.Finir(r);
+                        string message = File.Exists(attendu) ? File.ReadAllText(attendu) : "";
+                        List<string> sortie;
+                        lock (r.Lignes) sortie = r.Lignes.ToList();
+                        // (PowerShell a bien coupé le chemin au milieu d'un mot : un premier morceau du message, sans
+                        // espace à la fin, suivi dans le message d'un caractère qui n'est pas une espace.)
+                        string morceau = sortie.FirstOrDefault(l => l.Length > 20 && l.Length < message.Length && message.StartsWith(l, StringComparison.Ordinal)) ?? "";
+                        bool coupe = morceau.Length > 0 && morceau[morceau.Length - 1] != ' ' && message[morceau.Length] != ' ';
+                        bool bon = r.Erreur == null && r.Code == 1 && !r.JeuVu && message.IndexOf(manque, StringComparison.Ordinal) >= 0 && coupe
+                            && b.PasDemarre && b.Couleur == "Alerte" && SansBloc(b) && b.Message == "Le jeu n'a pas démarré : " + message + (message.EndsWith(".", StringComparison.Ordinal) ? "" : ".")
+                            && (!avecPleine || (sortie.Contains(pleine) && b.Message.IndexOf("-----", StringComparison.Ordinal) < 0));
+                        Verif("2.1 de bout en bout, " + nom + (avecPleine ? ", après une ligne de 119 caractères (6.1)" : "") + " : message de " + message.Length + " caractères, coupé par PowerShell au milieu du chemin ; le bandeau le dit en entier" + (avecPleine ? ", sans la ligne d'avant" : ""), bon,
+                            "code " + r.Code + " ; premier morceau : " + morceau.Length + " caractères ; " + b.Message + (bon ? "" : " | sortie : " + string.Join(" / ", sortie)));
+                    }
+                }
+                Verif("2.1 de bout en bout : les lignes « il manque un fichier » de " + Path.GetFileName(s) + " sont trouvées", trouvees > 0, trouvees + " ligne(s)");
+            }
+        }
+
+        // ---------- Fichiers propres à chaque PC, réglage de la base ----------
+
+        static void ParPcEtReglages()
+        {
+            Titre("Fichiers propres à chaque PC, choix de la base");
+            Verif("propres à chaque PC : touches, game-dir.txt, réglages, partie, cache et journaux des paquets VODKA",
+                ParPc.Est("outil/hnh-vodka/VODKA/bindings.ini") && ParPc.Est(@"outil\hnh-vodka\game-dir.txt") && ParPc.Est("outil/hnh-vodka/data/7952987A/settings.ini")
+                && ParPc.Est("outil/hnh-vodka/data/7952987A/saves/x.sav") && ParPc.Est("outil/vodka/cache/pipelines/blobs/warm-manifest-v1.bin") && ParPc.Est("outil/hnh-vodka/logs/play.log")
+                && ParPc.EstUnDossierParPc("outil/hnh-vodka/data") && ParPc.EstUnDossierParPc(@"outil\vodka\cache"));
+            Verif("le programme VODKA, son lanceur et BUILD.txt ne le sont pas (une mise à jour les remplace)",
+                !ParPc.Est("outil/hnh-vodka/VODKA/vodka.exe") && !ParPc.Est("outil/hnh-vodka/VODKA/launch-banc.ps1") && !ParPc.Est("outil/hnh-vodka/BUILD.txt") && !ParPc.Est("outil/hnh-vodka/VODKA/D3D12/D3D12Core.dll"));
+            ReglagesAppli r = ReglagesAppli.Charger();
+            r.BaseJeu = Vodka.Secours;
+            r.Enregistrer();
+            string relu = ReglagesAppli.Charger().BaseJeu;
+            r.BaseJeu = "";
+            r.Enregistrer();
+            Verif("le choix de la base est gardé dans les réglages du launcher de ce PC (base_jeu)", relu == Vodka.Secours && ReglagesAppli.Charger().BaseJeu == "", ReglagesAppli.Fichier);
+        }
+    }
+}

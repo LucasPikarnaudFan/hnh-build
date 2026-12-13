@@ -1,0 +1,630 @@
+// HNH Launcher : les pages sous VODKA (12 déc. 2026, tâche 16). Quand la base du jeu est un paquet
+// VODKA (Vodka.cs), les pages Accueil, Lancement et Réglages du jeu montrent celles-ci ; avec le
+// secours (l'ancienne base), elles restent celles d'avant. L'interrupteur « Version du jeu » est en
+// haut de la page Lancement, dans les deux cas.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Hnh
+{
+    sealed partial class VuePrincipale
+    {
+        bool ModeVodka { get { return E.Vodka != null && E.Vodka.ModeVodka; } }
+        PaquetVodka PaquetActif { get { return E.Vodka != null ? E.Vodka.Actif : null; } }
+        // D1 : la partie, les réglages et les touches du joueur, les mêmes pour toutes les builds VODKA.
+        PaquetVodka PaquetCommun { get { return E.Vodka == null ? null : E.Vodka.Commun ?? E.Vodka.Actif; } }
+        // Sur le PC du banc, chaque partie repart des réglages de départ du banc (profil Series X
+        // verrouillé, pour que chaque partie se mesure pareil) : seule l'image se choisit.
+        bool ReglagesDuBanc { get { return E.Vodka != null && E.Vodka.PartieMesuree(PaquetActif); } }
+        bool BoutonBateau(PaquetVodka p) { return E.Vodka.PartieMesuree(p) && E.Vodka.DepartSur; }
+
+        // ---------- L'interrupteur : la version du jeu ----------
+
+        FrameworkElement CarteBase(bool actif)
+        {
+            EtatVodka ev = E.Vodka;
+            var choix = new List<string[]>();
+            foreach (PaquetVodka p in ev.Paquets)
+                choix.Add(new[] { p.Cle, p.Nom, p.Pret ? p.Version : "incomplet : il manque " + string.Join(", ", p.Manques) });
+            if (ev.Secours)
+                choix.Add(new[] { Vodka.Secours, "Secours : l'ancienne base", (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ", d'avant VODKA (outil\\victory.exe)" });
+            var carte = Ui.Carte(Ui.Section("Version du jeu"));
+            var c = (StackPanel)carte.Child;
+            if (ev.Repli.Length > 0) c.Children.Add(Ui.Puce("Alerte", ev.Repli));
+            c.Children.Add(Choix("Le jeu se lance avec", "basejeu", ev.Base, Math.Max(1, Math.Min(3, choix.Count)), actif, v => ChoisirBase(v), choix.ToArray()));
+            c.Children.Add(Ui.Note(NoteBase(ev)));
+            return carte;
+        }
+
+        // (Revue 55, point 2.6 : sur un autre PC, ni secours, ni autre version, ni notre build.)
+        internal static string NoteBase(EtatVodka ev)
+        {
+            var l = new List<string>();
+            if (ev.Paquets.Any(x => x.NotreBuild)) l.Add("Notre build est HNH build sur VODKA 0.6.3, la base choisie le 12 déc.");
+            else l.Add("Le jeu tourne avec VODKA 0.6.3, de skuza : la version choisie le 12 déc.");
+            if (ev.Paquets.Count > 1)
+            {
+                string commun = ev.Commun != null ? "« " + ev.Commun.Nom + " »" : "la première version";
+                l.Add("Une seule partie, un seul jeu de touches et de réglages pour toutes les versions VODKA : ceux de " + commun + ", que les pages du launcher changent quelle que soit la version choisie ici.");
+            }
+            if (ev.Secours) l.Add("Le secours est l'ancienne version (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ") : elle reste installée avec ses propres réglages, et ce choix y ramène d'un clic.");
+            return string.Join(" ", l);
+        }
+
+        Task ChoisirBase(string cle)
+        {
+            E.Reglages.BaseJeu = cle;
+            E.Reglages.Enregistrer();
+            Vodka.Choisir(E.Vodka, cle);
+            Journal.Info("Base du jeu choisie : " + cle);
+            Dire(E.Vodka.ModeVodka ? "Le jeu se lancera avec « " + E.Vodka.Actif.Nom + " »." : "Le jeu se lancera avec le secours, l'ancienne base (" + (E.Vodka.VersionSecours.Length > 0 ? E.Vodka.VersionSecours : "HNH-2026.12.05.2") + ").", "Bon");
+            Rafraichir();
+            return Task.FromResult(0);
+        }
+
+        // ---------- Accueil ----------
+
+        FrameworkElement PageAccueilVodka()
+        {
+            PaquetVodka p = PaquetActif;
+            var page = Ui.Pile(Ui.Titre("Accueil", E.Charge ? null : Ui.Pastille("Tour d'horizon en cours : fichiers, source, matériel…")));
+            var ini = new IniVodka(PaquetCommun.Reglages);
+            var jeu = Ui.Carte(
+                Ui.Section("Le jeu"),
+                Ui.Champ("Version", p.Nom),
+                Ui.Champ("Build", p.Version),
+                Ui.Champ("Image", NomImageVodka(ini)),
+                Ui.Champ("Dossier", p.Dossier));
+            var pj = (StackPanel)jeu.Child;
+            if (!p.Pret) pj.Children.Add(Ui.Puce("Mauvais", "Il manque : " + string.Join(", ", p.Manques) + "."));
+            if (E.Vodka.Repli.Length > 0) pj.Children.Add(Ui.Puce("Alerte", E.Vodka.Repli));
+            if (E.DossierSource.Length > 0) pj.Children.Add(Ui.Puce(CouleurMaj(), "Mises à jour : " + PhraseMaj()));
+            bool pret = p.Pret && !E.Occupe && E.Charge;
+            pj.Children.Add(Ui.RangeeCentree(
+                Ui.BoutonJouer("CONTINUER MA PARTIE", () => Agir(() => ContinuerPartie()), pret, haloJouer),
+                BoutonBateau(p) ? Ui.Bouton("Partie de mesure (bateau)", () => Agir(() => PartieMesure()), null, pret) : null,
+                Ui.Bouton("Réglages du jeu", () => Aller(5)),
+                Ui.Bouton("Lancement", () => Aller(4))).Marge(0, 14, 0, 4));
+            pj.Children.Add(Ui.Note("« Continuer ma partie » reprend ta partie là où tu l'as laissée, après une copie protégée de tes sauvegardes" + (E.Vodka.PartieMesuree(p) ? " ; le banc la mesure pendant que tu joues." : ".") + (BoutonBateau(p) ? " « Partie de mesure (bateau) » est le banc : il joue la partie du bateau dans son propre dossier et la mesure, sans toucher à ta partie." : "")));
+            page.Children.Add(jeu);
+            if (E.Diag != null) page.Children.Add(CarteResumeDiagnostic());
+            if (E.DernierePartie.Count > 0) page.Children.Add(CarteDernierePartie());
+            if (E.Maj != null)
+                page.Children.Add(Ui.Carte(
+                    Ui.Section("Le launcher"),
+                    Ui.Puce(E.Maj.Disponible ? "Alerte" : "Bon", E.Maj.Phrase),
+                    E.Maj.Disponible ? Ui.Bouton("Mettre à jour le launcher", () => Agir(() => MettreAJourLanceur(true)), null, !E.Occupe) : null));
+            return page;
+        }
+
+        static string NomImageVodka(IniVodka ini)
+        {
+            ImageVodka im = ini.Image();
+            if (im != null) return im.Nom + " (" + im.Taille.Replace("x", " × ") + ")";
+            string r = ini.Valeur("resolution") ?? "", u = ini.Valeur("upscaler") ?? "", m = ini.Valeur("upscaler_mode") ?? "";
+            return "autre réglage : " + (r.Length > 0 ? r : "taille absente") + ", mise à l'échelle « " + (u.Length > 0 ? u : "?") + " », mode « " + (m.Length > 0 ? m : "?") + " »";
+        }
+
+        // ---------- Lancement ----------
+
+        FrameworkElement PageLancementVodka()
+        {
+            PaquetVodka p = PaquetActif, pc = PaquetCommun;
+            var page = Ui.Pile(Ui.Titre("Lancement"));
+            bool tourne = LancementVodka.VodkaTourne();
+            page.Children.Add(CarteBase(!E.Occupe && !tourne));
+            page.Children.Add(CarteImageVodka(pc, !E.Occupe && !tourne, tourne));
+
+            var lancer = Ui.Carte(Ui.Section("Lancer"));
+            var pl = (StackPanel)lancer.Child;
+            if (!p.Pret) pl.Children.Add(Ui.Puce("Mauvais", "« " + p.Nom + " » n'est pas complet : il manque " + string.Join(", ", p.Manques) + "."));
+            else pl.Children.Add(Ui.Puce("Bon", p.Version + ". Le jeu : " + p.DossierJeu + "."));
+            pl.Children.Add(PuceProfil(p));
+            if (tourne) pl.Children.Add(Ui.Puce("Alerte", "Le jeu tourne déjà (vodka.exe)."));
+            List<string> copies = SauvegardesVodka.Copies(E.Racine, pc);
+            bool partie = Directory.Exists(pc.Sauvegardes) && Directory.EnumerateFiles(pc.Sauvegardes, "*", SearchOption.AllDirectories).Any();
+            bool plusieurs = E.Vodka.Paquets.Count > 1;
+            pl.Children.Add(Ui.Puce(partie ? "Bon" : "Doux", partie
+                ? "Ta partie est gardée sur ce PC" + (plusieurs ? ", la même pour toutes les versions VODKA" : "") + ". Copies protégées faites avant de jouer : " + (copies.Count == 0 ? "aucune pour l'instant" : copies.Count + ", la dernière " + QuandCopie(copies[0])) + "."
+                : E.Vodka.PartieMesuree(p) ? "Pas encore de partie ici : le banc reprendra ta dernière partie gardée, ou partira du bateau." : "Pas encore de partie : le jeu en commencera une nouvelle."));
+            bool mesuree = E.Vodka.PartieMesuree(p);
+            // (Revue 55, point 2.6 : « la préparation des effets graphiques » plutôt que « la liste des pipelines ».)
+            pl.Children.Add(Ui.Puce("Doux", mesuree
+                ? "Sur ce PC, le banc garde la préparation des effets graphiques de chaque image : la première partie à une image jamais jouée avec cette version démarre plus lentement, une fois ; ensuite, changer d'image ne coûte plus rien."
+                : "Après un changement d'image, la partie suivante démarre plus lentement, une fois : le jeu prépare de nouveau ses effets graphiques pour cette taille d'image."));
+            bool pret = p.Pret && !E.Occupe && E.Charge && !tourne;
+            pl.Children.Add(Ui.RangeeCentree(
+                Ui.BoutonJouer("CONTINUER MA PARTIE", () => Agir(() => ContinuerPartie()), pret, haloJouer),
+                BoutonBateau(p) ? Ui.Bouton("Partie de mesure (bateau)", () => Agir(() => PartieMesure()), null, pret) : null).Marge(0, 14, 0, 4));
+            string comment = mesuree
+                ? "« Continuer ma partie » lance le banc pour « " + p.Nom + " » et l'image choisie : ta partie reprend là où tu l'as laissée, et elle est mesurée (mémoire, carte, processeur) jusqu'à ce que tu quittes le jeu."
+                : "« Continuer ma partie » lance le jeu avec l'image choisie : ta partie reprend là où tu l'as laissée." + (E.Vodka.BancJouer.Length > 0 ? " Le banc de ce PC ne connaît pas cette version : la partie n'est pas mesurée." : "");
+            if (BoutonBateau(p)) comment += " « Partie de mesure (bateau) » lance le banc à partir de la partie du bateau, dans son propre dossier : ta partie n'est pas touchée.";
+            else if (mesuree) comment += " La « Partie de mesure (bateau) » reviendra quand le banc jouera le bateau dans son propre dossier, sans toucher à ta partie.";
+            pl.Children.Add(Ui.Note(comment));
+            page.Children.Add(lancer);
+            if (E.DernierePartie.Count > 0) page.Children.Add(CarteDernierePartie());
+            page.Children.Add(CarteTechniqueLancement(p, pc, mesuree));
+            return page;
+        }
+
+        // Le résumé de la dernière partie lancée d'ici : ce qu'ont écrit le launcher et le lancement (chemins,
+        // lignes des scripts), un détail technique (revue 55, point 2.6) ; le bandeau, lui, le dit simplement.
+        FrameworkElement CarteDernierePartie()
+        {
+            Border carte = Ui.Carte(Ui.Section("Dernière partie lancée d'ici (détail technique)"), MonoLigne(string.Join("\n", E.DernierePartie)));
+            carte.Tag = "technique";
+            return carte;
+        }
+
+        // « 20261212-213000-avant-partie » : « le 12 déc. 2026 à 21h30 ».
+        static string QuandCopie(string dossier)
+        {
+            string n = Path.GetFileName(dossier) ?? "";
+            DateTime d;
+            if (n.Length >= 15 && DateTime.TryParseExact(n.Substring(0, 15), "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out d))
+                return "le " + d.ToString("d MMM yyyy 'à' H'h'mm", Texte.Fr);
+            return "(" + n + ")";
+        }
+
+        // L'encadré « Technique » de la page Lancement (revue 55, point 2.6 : les chemins, les commandes et les
+        // mots de l'équipe y restent, hors des phrases lues sur les autres PC). « Tag » : technique (les aperçus
+        // ne cherchent pas les mots techniques dedans).
+        FrameworkElement CarteTechniqueLancement(PaquetVodka p, PaquetVodka pc, bool mesuree)
+        {
+            var l = new List<string>();
+            try { l.Add("Commande de « Continuer ma partie » : " + LancementVodka.Partie(E.Vodka, p, new IniVodka(pc.Reglages).Image(), ImageAuLancement(new IniVodka(pc.Reglages)), false).Texte); }
+            catch (Exception x) { l.Add("Commande de « Continuer ma partie » : impossible (" + x.Message + ")"); }
+            string console = p.Console(), consolePc;
+            string filsPc = InstallUnClic.ProfilPc.Lire(p.Dossier, out consolePc);
+            l.Add("Lanceur : " + p.Lanceur + " ; console donnée au jeu : " + (console.Length > 0 ? console : "inconnue") + (filsPc != null || consolePc != null ? " ; " + InstallUnClic.ProfilPc.NomFichier + " : console " + (consolePc ?? "absente") + ", " + (filsPc ?? "?") + " fils de rendu (les fils passent par -Reglages ; la console attend une launch-banc.ps1 qui lit ce fichier)" : ""));
+            l.Add("Partie : " + pc.Sauvegardes + " ; options du jeu : " + pc.Options + " ; copies protégées : " + SauvegardesVodka.Racine(E.Racine, pc));
+            l.Add("Réglages : " + pc.Reglages + " (lignes resolution, upscaler et upscaler_mode) ; touches : " + pc.Touches);
+            l.Add("Effets graphiques préparés (pipelines) : " + (mesuree ? "un manifeste par image, gardé par le banc (jouer.ps1)" : p.Manifeste + " (un seul : celui de la dernière taille d'image lancée)"));
+            if (E.Vodka.BancJouer.Length > 0) l.Add("Banc : " + E.Vodka.BancJouer);
+            return CarteTechnique(l);
+        }
+
+        FrameworkElement CarteTechnique(List<string> lignes)
+        {
+            Border carte = Ui.Carte(Ui.Section("Technique"), MonoLigne(string.Join("\n", lignes)));
+            carte.Tag = "technique";
+            return carte;
+        }
+
+        // Le profil : Series X verrouillé sur le PC principal (celui que la détection met en Series X) ;
+        // les préréglages plus bas ne sont que pour les autres PC, par la détection du matériel. (Revue 55,
+        // point 2.6 : sans le nom du script, et sans le pack HNH-Setup, que les autres PC ont déjà.)
+        FrameworkElement PuceProfil(PaquetVodka p)
+        {
+            string console = p.Console();
+            string conseil = E.Diag != null ? E.Diag.Prereglage : "";
+            string materiel = "";
+            double carte = ImageVodka.MemoireCarteGo(E.Diag);
+            if (carte > 0) materiel = " (carte de " + carte.ToString("0", Texte.Fr) + " Go" + (E.Diag.RamInstallee > 0 ? ", " + (E.Diag.RamInstallee / 1073741824.0).ToString("0", Texte.Fr) + " Go de RAM" : "") + ")";
+            if (console.Length > 0 && console != "series-x")
+            {
+                if (conseil == console) return Ui.Puce("Bon", "Profil " + NomConsole(console) + ", choisi pour ce PC d'après son matériel" + materiel + ".");
+                return Ui.Puce("Alerte", "Le jeu reçoit le profil " + NomConsole(console) + (conseil.Length > 0 ? ", alors que ce PC" + materiel + " conseille le préréglage « " + Diagnostic.NomPrereglage(conseil) + " »" : "") + ".");
+            }
+            if (conseil == "" || conseil == "series-x")
+                return Ui.Puce("Bon", "Profil Series X, verrouillé sur ce PC" + materiel + " : rien de plus bas n'est proposé.");
+            return Ui.Puce("Alerte", "Ce PC" + materiel + " conseille le préréglage « " + Diagnostic.NomPrereglage(conseil) + " ». Le jeu reçoit encore le profil Series X : celui de ce PC arrivera avec une prochaine mise à jour.");
+        }
+
+        static string NomConsole(string console)
+        {
+            return console == "series-x" ? "Series X" : console == "series-s" ? "Series S" : "« " + console + " »";
+        }
+
+        // ---------- L'image (Lancement et Réglages du jeu) ----------
+
+        // « p » : le paquet commun (D1), dont le settings.ini sert à toutes les builds VODKA.
+        FrameworkElement CarteImageVodka(PaquetVodka p, bool actif, bool tourne)
+        {
+            var ini = new IniVodka(p.Reglages);
+            ImageVodka im = ini.Image();
+            var carte = Ui.Carte(Ui.Section("Image"));
+            var c = (StackPanel)carte.Child;
+            if (ini.Erreur.Length > 0) c.Children.Add(Ui.Puce("Mauvais", "Le fichier des réglages du jeu n'a pas pu être lu : " + ini.Erreur));
+            if (!ini.Existe) c.Children.Add(Ui.Puce("Doux", "Pas encore de réglages du jeu sur ce PC : ils seront faits au premier choix, ou au premier lancement, avec ceux de départ (2K DLSS Qualité, génération d'images coupée, textures complètes)."));
+            else if (im == null) c.Children.Add(Ui.Puce("Alerte", "En service : " + NomImageVodka(ini) + " (pas une des quatre images)" + (ReglagesDuBanc ? " ; au lancement, le banc mettra le 2K DLSS Qualité." : ".")));
+            if (tourne) c.Children.Add(Ui.Puce("Alerte", "Le jeu tourne : l'image se change jeu fermé (la taille ne compte qu'au lancement)."));
+            var choix = ImageVodka.Toutes.Select(i => new[] { i.Cle, i.Nom, i.Taille.Replace("x", " × ") + ", scène calculée " + i.Scene }).ToArray();
+            c.Children.Add(Choix("Taille de l'image et DLSS", "imagevodka", im != null ? im.Cle : "", 2, actif, v => ChoisirImageVodka(v), choix));
+            if (im != null) c.Children.Add(Ui.Note(im.Phrase));
+            // (Revue 55, point 2.6 : le conseil vient du diagnostic de CE PC, plus d'une phrase figée.)
+            c.Children.Add(Ui.Note("Effet sur les FPS (estimation, d'après la taille de la scène calculée) : 2K DLSS Qualité calcule la plus petite scène (1707 × 960) ; 1080p DLAA et 4K DLSS Performance calculent 1920 × 1080, et la 4K ajoute l'agrandissement et l'affichage en 3840 × 2160 ; 2K natif calcule toute l'image (2560 × 1440), la plus lourde des quatre."));
+            c.Children.Add(Ui.Puce("Doux", ImageVodka.Conseil(E.Diag)));
+            c.Children.Add(Ui.Note("Le choix compte au prochain lancement ; le menu F10 du jeu lit et écrit les mêmes réglages." + (ReglagesDuBanc ? " Au lancement, le banc reçoit cette image et l'écrit lui-même." : "")));
+            return carte;
+        }
+
+        Task ChoisirImageVodka(string cle)
+        {
+            PaquetVodka p = PaquetCommun;
+            ImageVodka i = ImageVodka.De(cle);
+            if (p == null || i == null) return Task.FromResult(0);
+            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : l'image se change jeu fermé.", "Alerte"); return Task.FromResult(0); }
+            try
+            {
+                var ini = new IniVodka(p.Reglages);
+                if (ini.Erreur.Length > 0) throw new IOException(ini.Erreur);
+                if (ini.PoserImage(i) || !ini.Existe) ini.Ecrire();
+                Journal.Info("Image VODKA : " + i.Nom + " (" + i.Taille + ", " + i.Mode + ") dans " + p.Reglages);
+                Dire("Image : " + i.Nom + ". Elle compte au prochain lancement.", "Bon");
+            }
+            catch (Exception e) { Journal.Erreur("Image VODKA non écrite", e); Dire("L'image n'a pas pu être écrite : " + e.Message, "Mauvais"); }
+            Rafraichir();
+            return Task.FromResult(0);
+        }
+
+        // ---------- Réglages du jeu ----------
+
+        FrameworkElement PageReglagesVodka()
+        {
+            PaquetVodka p = PaquetCommun;
+            var page = Ui.Pile(Ui.Titre("Réglages du jeu"));
+            bool tourne = LancementVodka.VodkaTourne();
+            page.Children.Add(Ui.Carte(Ui.Puce("Doux", PhraseReglages(p))));
+            page.Children.Add(CarteImageVodka(p, !E.Occupe && !tourne, tourne));
+            page.Children.Add(CarteFluiditeVodka(p, !E.Occupe && !tourne && !ReglagesDuBanc, tourne));
+            page.Children.Add(CarteSourisVodka(p));
+            page.Children.Add(CarteTouchesVodka(p));
+            page.Children.Add(CarteMenuEnJeu());
+            var t = new List<string> { "Réglages du jeu : " + p.Reglages + " (l'image : lignes resolution, upscaler et upscaler_mode)", "Touches et souris : " + p.Touches };
+            if (ReglagesDuBanc) t.Add("Au lancement, le banc reçoit l'image (-Image) et remet ses réglages de départ (depart\\settings-vodka.ini) ; les touches ne sont pas remises.");
+            page.Children.Add(CarteTechnique(t));
+            return page;
+        }
+
+        // La phrase du haut de « Réglages du jeu » (revue 55, remarque 3.5 : sur le PC du banc, ce qui est
+        // changé par F10 ne vaut que pour la partie en cours, sauf l'image et les touches).
+        string PhraseReglages(PaquetVodka p)
+        {
+            string tete = E.Vodka.Paquets.Count > 1 ? "Version lancée : " + PaquetActif.Nom + ". Un seul fichier de réglages et un seul de touches pour toutes les versions VODKA (ceux de « " + p.Nom + " »). " : "";
+            string f10 = ReglagesDuBanc
+                ? "Ce que tu changes ici, le menu F10 du jeu le montre. Dans le menu F10, les touches changées restent ; les réglages de l'image ne valent que pour la partie en cours : le banc remet les siens à chaque partie, avec l'image choisie au lancement."
+                : "Ce que tu changes ici, le menu F10 du jeu le montre, et l'inverse.";
+            return tete + f10 + " Chaque PC garde ses propres réglages.";
+        }
+
+        FrameworkElement CarteFluiditeVodka(PaquetVodka p, bool actif, bool tourne)
+        {
+            var ini = new IniVodka(p.Reglages);
+            var carte = Ui.Carte(Ui.Section("Fluidité et réglages de l'image"));
+            var c = (StackPanel)carte.Child;
+            if (ReglagesDuBanc) c.Children.Add(Ui.Puce("Doux", "Sur ce PC, chaque partie repart des réglages de départ du banc (profil Series X verrouillé, pour que chaque partie se mesure pareil) : ils sont montrés ici sans se changer. Seule l'image se choisit, plus haut. En jeu, le menu F10 les change pour la partie en cours seulement."));
+            else if (tourne) c.Children.Add(Ui.Puce("Alerte", "Le jeu tourne : ces réglages se changent jeu fermé, ou en jeu par le menu F10."));
+            foreach (ReglageVodka r in ReglageVodka.Liste)
+            {
+                ReglageVodka ici = r;
+                string valeur = ini.Valeur(r.Cle);
+                string conseil = r.Conseil(E.Diag);
+                var choix = r.Choix.Select(x => new[] { x[0], x[1], x[0] == conseil ? "conseillé ici" : r.Baisses.Contains(x[0]) ? "baisse la qualité" : "" }).ToArray();
+                c.Children.Add(Choix(r.Nom + " (en service : " + r.NomDe(valeur) + ")", "rv-" + r.Cle, valeur ?? "", Math.Min(4, r.Choix.Length), actif, v => ChangerReglageVodka(ici, v), choix));
+                c.Children.Add(Ui.Note(r.Phrase + " Conseillé sur ce PC : " + r.NomDe(conseil) + " (" + r.Pourquoi(E.Diag) + ")."));
+                if (valeur != null && r.Baisses.Contains(valeur)) c.Children.Add(Ui.Puce("Alerte", r.Nom + " : la valeur en service baisse la qualité de l'image."));
+                if (r.Cle == "frame_generation" && valeur != null && valeur != "off" && valeur != "default")
+                    c.Children.Add(Ui.Puce("Alerte", "La génération d'images est en service : les FPS affichés ne sont pas les FPS réels" + (PaquetActif != null && PaquetActif.NotreBuild ? " (le compteur F9 de notre build montre les deux)." : ".")));
+            }
+            return carte;
+        }
+
+        Task ChangerReglageVodka(ReglageVodka r, string valeur)
+        {
+            PaquetVodka p = PaquetCommun;
+            if (p == null) return Task.FromResult(0);
+            if (ReglagesDuBanc) { Dire("Sur ce PC, le banc remet ses réglages de départ à chaque partie : seule l'image se choisit.", "Alerte"); return Task.FromResult(0); }
+            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : ce réglage se change jeu fermé, ou en jeu par le menu F10.", "Alerte"); return Task.FromResult(0); }
+            try
+            {
+                var ini = new IniVodka(p.Reglages);
+                if (ini.Erreur.Length > 0) throw new IOException(ini.Erreur);
+                if (ini.Poser(r.Cle, valeur) || !ini.Existe) ini.Ecrire();
+                Journal.Info("Réglage VODKA : " + r.Cle + " = " + valeur + " dans " + p.Reglages);
+                Dire(r.Nom + " : " + r.NomDe(valeur) + ". Compte au prochain lancement.", r.Baisses.Contains(valeur) ? "Alerte" : "Bon");
+            }
+            catch (Exception e) { Journal.Erreur("Réglage VODKA non écrit", e); Dire("Le réglage n'a pas pu être écrit : " + e.Message, "Mauvais"); }
+            Rafraichir();
+            return Task.FromResult(0);
+        }
+
+        // ---------- La souris (bindings.ini : AimSensitivity, InvertY ; VODKA les relit en jeu) ----------
+
+        FrameworkElement CarteSourisVodka(PaquetVodka p)
+        {
+            var t = new TouchesVodka(p.Touches);
+            var carte = Ui.Carte(Ui.Section("Souris"));
+            var c = (StackPanel)carte.Child;
+            if (t.Erreur.Length > 0) { c.Children.Add(Ui.Puce("Mauvais", "Le fichier des touches n'a pas pu être lu : " + t.Erreur)); return carte; }
+            string sens = t.Reglage("AimSensitivity", "MouseSensitivity") ?? "";
+            var valeurs = new[] { "0.0005", "0.0008", "0.0011", "0.0015", "0.002", "0.0027", "0.0036", "0.005" };
+            bool autre = !valeurs.Contains(sens);
+            var choix = valeurs.Select(v => new[] { v, Multiple(v), v == "0.0015" ? "normale" : "" }).ToArray();
+            c.Children.Add(Choix("Sensibilité de la visée" + (autre ? " (en service : " + (sens.Length > 0 ? Multiple(sens) : "normale") + ")" : ""), "sensvodka", sens, 4, !E.Occupe, v => ChangerSourisVodka("AimSensitivity", new[] { "MouseSensitivity" }, v), choix));
+            string inv = TouchesVodka.Flag(t.Reglage("InvertY")) == true ? "1" : "0";
+            c.Children.Add(Choix("Axe vertical", "invvodka", inv, 2, !E.Occupe, v => ChangerSourisVodka("InvertY", new string[0], v), new[] { "0", "Normal", "" }, new[] { "1", "Inversé", "la souris vers le haut fait baisser la vue" }));
+            ClavierWindows.Disposition active = ClavierWindows.Active();
+            List<ClavierWindows.Disposition> installees = ClavierWindows.Installees();
+            c.Children.Add(Ui.Note("Compte tout de suite, même en pleine partie (VODKA relit le fichier). En jeu, les touches « " + ClavierWindows.Nom("LBracket", active, installees) + " » et « " + ClavierWindows.Nom("RBracket", active, installees) + " » baissent et montent la sensibilité."));
+            return carte;
+        }
+
+        Task ChangerSourisVodka(string cle, string[] alias, string valeur)
+        {
+            PaquetVodka p = PaquetCommun;
+            if (p == null) return Task.FromResult(0);
+            try
+            {
+                var t = new TouchesVodka(p.Touches);
+                if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
+                t.Poser(cle, alias, valeur);
+                t.Ecrire();
+                Journal.Info("Souris VODKA : " + cle + " = " + valeur + " dans " + t.Chemin);
+                Dire(cle == "InvertY" ? (valeur == "1" ? "Axe vertical inversé." : "Axe vertical normal.") : "Sensibilité de la visée : " + Multiple(valeur) + ".", "Bon");
+            }
+            catch (Exception e) { Journal.Erreur("Souris VODKA non écrite", e); Dire("Le réglage n'a pas pu être écrit : " + e.Message, "Mauvais"); }
+            Rafraichir();
+            return Task.FromResult(0);
+        }
+
+        // ---------- Les touches ----------
+
+        FrameworkElement CarteTouchesVodka(PaquetVodka p)
+        {
+            var t = new TouchesVodka(p.Touches);
+            var carte = Ui.Carte(Ui.Section("Touches du clavier et de la souris"));
+            var c = (StackPanel)carte.Child;
+            if (t.Erreur.Length > 0) { c.Children.Add(Ui.Puce("Mauvais", "Le fichier des touches n'a pas pu être lu : " + t.Erreur)); return carte; }
+            ClavierWindows.Disposition active = ClavierWindows.Active();
+            List<ClavierWindows.Disposition> installees = ClavierWindows.Installees();
+            var autres = installees.Where(d => d.Genre != active.Genre).ToList();
+            c.Children.Add(Ui.Puce("Doux", "Disposition du clavier active dans Windows : " + active.Nom + (autres.Count > 0 ? " ; aussi installée : " + string.Join(", ", autres.Select(d => d.Nom)) : "") + ". VODKA lit chaque touche par le caractère qu'elle écrit dans la disposition active : les noms ci-dessous sont ceux de cette disposition, et, entre parenthèses, la lettre à la même place dans l'autre."));
+            if (active.Genre == "AZERTY" && t.De("MoveUp").Jetons.Contains("W") && t.De("MoveLeft").Jetons.Contains("A"))
+                c.Children.Add(Ui.Puce("Alerte", "Avec la disposition AZERTY active, les touches W A S D sont éparpillées (W en bas à gauche, A en haut à gauche). Avec la disposition QWERTY (Windows + Espace pour changer), ce sont les touches gravées Z Q S D d'un clavier AZERTY. Ou change les touches ici."));
+            if (!t.Existe) c.Children.Add(Ui.Puce("Doux", "Pas encore de fichier de touches sur ce PC : le jeu le fera au premier lancement, avec ses touches d'origine (celles-ci). Tu peux déjà les changer ici."));
+            c.Children.Add(Ui.Note("Clique « Changer », puis appuie sur la touche voulue (ou un bouton de côté de la souris). Échap annule. Les clics gauche, droit et molette restent sur leurs actions. Une touche peut servir à plusieurs actions (VODKA le fait d'origine : Espace saute à pied et freine en voiture)."));
+            if (messageTouches.Length > 0) c.Children.Add(Ui.Puce(couleurTouches, messageTouches));
+            foreach (string g in TouchesVodka.Groupes)
+            {
+                c.Children.Add(Ui.Txt(g, 15.5, "Texte", true).Marge(0, 10, 0, 6));
+                foreach (TouchesVodka.Action a in t.Actions.Where(x => x.Groupe == g))
+                {
+                    TouchesVodka.Action ici = a;
+                    bool attend = captureCommande == a.Cle;
+                    var ligne = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+                    ligne.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+                    ligne.ColumnDefinitions.Add(new ColumnDefinition());
+                    ligne.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var nom = Ui.Pile(Ui.Txt(a.Libelle, 14.5, "Texte", true), Ui.Txt(a.Role, 12.5, "Doux"));
+                    nom.Margin = new Thickness(0, 0, 12, 0);
+                    ligne.Children.Add(nom);
+                    string touches = a.Jetons.Count == 0 ? "aucune touche" : string.Join("  ·  ", a.Jetons.Select(j => ClavierWindows.Nom(j, active, installees)));
+                    bool origine = a.Jetons.Count == a.Origine.Count && a.Jetons.Zip(a.Origine, (x, y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase)).All(x => x);
+                    TextBlock tt = Ui.Txt(attend ? (captureEnPlus ? "Appuie sur la touche à ajouter…  (Échap : annuler)" : "Appuie sur la nouvelle touche…  (Échap : annuler)") : touches + (origine ? "" : "   (changée)"), 14.5, attend ? "Accent" : a.Jetons.Count == 0 && a.Cle != "Sprint" ? "Alerte" : "Texte", attend);
+                    tt.VerticalAlignment = VerticalAlignment.Center;
+                    tt.TextWrapping = TextWrapping.Wrap;
+                    Grid.SetColumn(tt, 1);
+                    ligne.Children.Add(tt);
+                    var boutons = attend
+                        ? Ui.Rangee(Ui.Bouton("Annuler", () => { captureCommande = null; Rafraichir(); }))
+                        : Ui.Rangee(Ui.Bouton("Changer", () => { captureCommande = ici.Cle; captureEnPlus = false; messageTouches = ""; Rafraichir(); }, null, !E.Occupe),
+                                    ici.Unique ? null : Ui.Bouton("+ Ajouter", () => { captureCommande = ici.Cle; captureEnPlus = true; messageTouches = ""; Rafraichir(); }, null, !E.Occupe && ici.Jetons.Count < 4).Marge(8, 0, 0, 0));
+                    boutons.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetColumn(boutons, 2);
+                    ligne.Children.Add(boutons);
+                    c.Children.Add(ligne);
+                }
+            }
+            c.Children.Add(Ui.Rangee(Ui.Bouton("Touches d'origine…", () => Agir(() => TouchesOrigineVodka()), null, !E.Occupe)).Marge(0, 8, 0, 4));
+            c.Children.Add(Ui.Note("Gardées par VODKA : F5 (clavier « à pied » au volant), F6 (souris libre), F7 (première personne), F8 (caméra en voiture), F9 (compteur), F10 (menu), « " + ClavierWindows.Nom("LBracket", active, installees) + " » et « " + ClavierWindows.Nom("RBracket", active, installees) + " » (sensibilité), Alt + Entrée (fenêtre). Dans les réglages de la manette du jeu, le schéma doit être « Classique ». Un changement compte tout de suite, même en pleine partie."));
+            return carte;
+        }
+
+        async Task TouchesOrigineVodka()
+        {
+            PaquetVodka p = PaquetCommun;
+            if (p == null) return;
+            if (!await QuestionTouchesOrigine()) return;
+            try
+            {
+                var t = new TouchesVodka(p.Touches);
+                if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
+                t.RemettreOrigine();
+                t.Ecrire();
+                Journal.Info("Touches d'origine de VODKA remises dans " + t.Chemin);
+                messageTouches = "Touches d'origine de VODKA remises."; couleurTouches = "Bon";
+            }
+            catch (Exception e) { Journal.Erreur("Touches d'origine (VODKA)", e); messageTouches = "Les touches n'ont pas pu être écrites : " + e.Message; couleurTouches = "Mauvais"; }
+            Rafraichir();
+        }
+
+        // Une touche appuyée (ou un bouton de côté de la souris, « jeton ») pour l'action qui attend.
+        void PoserToucheVodka(int vk, string jeton)
+        {
+            string cle = captureCommande;
+            bool enPlus = captureEnPlus;
+            PaquetVodka p = PaquetCommun;
+            try
+            {
+                var t = new TouchesVodka(p.Touches);
+                if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
+                TouchesVodka.Action a = t.De(cle);
+                string refus = null;
+                if (jeton == null) jeton = TouchesVodka.JetonDe(vk, out refus);
+                ClavierWindows.Disposition active = ClavierWindows.Active();
+                List<ClavierWindows.Disposition> installees = ClavierWindows.Installees();
+                if (jeton == null)
+                {
+                    messageTouches = "Cette touche ne peut pas être prise : " + refus + ". Appuie sur une autre touche, ou Échap.";
+                    couleurTouches = "Alerte";
+                    Rafraichir();
+                    return;
+                }
+                // « Changer » : les clics gauche, droit et molette déjà là restent (ils ne se capturent pas).
+                if (!enPlus || a.Unique) a.Jetons.RemoveAll(j => a.Unique || !(TouchesVodka.Code(j) >= 1 && TouchesVodka.Code(j) <= 4));
+                if (!a.Jetons.Any(j => TouchesVodka.Code(j) == TouchesVodka.Code(jeton))) a.Jetons.Add(jeton);
+                if (a.Unique && a.Jetons.Count > 1) a.Jetons.RemoveRange(0, a.Jetons.Count - 1);
+                t.PoserAction(a);
+                t.Ecrire();
+                captureCommande = null;
+                var aussi = t.Actions.Where(x => x != a && x.Jetons.Any(j => TouchesVodka.Code(j) == TouchesVodka.Code(jeton))).Select(x => x.Libelle).ToList();
+                messageTouches = "« " + a.Libelle + " » : " + string.Join("  ·  ", a.Jetons.Select(j => ClavierWindows.Nom(j, active, installees))) + "."
+                    + (aussi.Count > 0 ? " Cette touche sert aussi à : " + string.Join(", ", aussi) + " (à vérifier si c'est dans la même situation)." : "")
+                    + (LancementVodka.VodkaTourne() ? " Compte tout de suite dans la partie en cours." : "");
+                couleurTouches = aussi.Count > 0 ? "Alerte" : "Bon";
+                Journal.Info("Touche VODKA : " + a.Cle + " = " + string.Join(", ", a.Jetons) + " dans " + t.Chemin);
+            }
+            catch (Exception e)
+            {
+                Journal.Erreur("Touche VODKA non enregistrée (" + cle + ")", e);
+                captureCommande = null;
+                messageTouches = "La touche n'a pas pu être enregistrée : " + e.Message;
+                couleurTouches = "Mauvais";
+            }
+            Rafraichir();
+        }
+
+        // ---------- Le menu en jeu (tranche 3 : sa place, et celle du menu coop) ----------
+
+        FrameworkElement CarteMenuEnJeu()
+        {
+            return Ui.Carte(
+                Ui.Section("Menu en jeu"),
+                Ui.Puce("Bon", "F10 ouvre le menu de VODKA par-dessus le jeu : image, réglages et touches (« Commandes »), changés sans quitter la partie. Il lit et écrit les mêmes fichiers que cette page."),
+                Ui.Puce("Doux", "Menu coop : sa place est prévue dans ce menu en jeu et ici (créer une partie avec un code, rejoindre, joueurs et ping, expulser). Il arrive avec le module coop ; rien n'y est encore."),
+                Ui.Rangee(Ui.Bouton("Menu coop (bientôt)", null, null, false)));
+        }
+
+        // ---------- Jouer ----------
+
+        // La taille que launch-banc.ps1 donnera au jeu (LARP_RESOLUTION, tirée de la ligne resolution).
+        static string ImageAuLancement(IniVodka ini)
+        {
+            ImageVodka im = ini.Image();
+            return im != null ? im.Taille : (ini.Valeur("resolution") ?? "").Trim();
+        }
+
+        // « Continuer ma partie » : la seule voie pour jouer sous VODKA (le bouton, et le raccourci
+        // « GTA 6 » par --jouer). Sur le PC du banc et pour un paquet qu'il connaît : jouer.ps1 -Paquet
+        // -Image, la partie est mesurée ; ailleurs : launch-banc.ps1 du paquet, en direct, sans mesure
+        // (LancementVodka.Partie). La partie, l'image et les touches sont celles du paquet commun (D1).
+        async Task ContinuerPartie()
+        {
+            PaquetVodka p = PaquetActif, c = PaquetCommun;
+            if (p == null || c == null) return;
+            if (!p.Pret) { Dire("« " + p.Nom + " » n'est pas complet : il manque " + string.Join(", ", p.Manques) + ".", "Mauvais"); return; }
+            List<string> gene = await Task.Run(() => Vodka.CeQuiTourne());
+            // (Si la liste de Windows ne répond pas, au moins vodka.exe par son nom.)
+            if (gene.Count == 0 && LancementVodka.VodkaTourne()) gene.Add("le jeu tourne déjà (vodka.exe)");
+            if (gene.Count > 0) { Dire("Le jeu ne peut pas être lancé maintenant : " + string.Join(" ; ", gene) + ".", "Alerte"); return; }
+            if (E.Diag != null && E.Diag.Nombre(Gravite.Bloque) > 0
+                && !await Demander("Lancer quand même ?", "Le diagnostic signale un point bloquant : " + E.Diag.De(Gravite.Bloque).First().Texte, "Lancer quand même", "Annuler", true)) return;
+            var ini = new IniVodka(c.Reglages);
+            if (ini.Erreur.Length > 0) { Dire("Les réglages du jeu n'ont pas pu être lus : " + ini.Erreur, "Mauvais"); return; }
+            bool mesuree = E.Vodka.PartieMesuree(p);
+            // (Sans banc et jamais lancé : le settings.ini commun part de celui du banc, en 2K DLSS Qualité.
+            // Avec le banc, c'est jouer.ps1 qui l'écrit, avec l'image qu'il reçoit.)
+            if (!mesuree && !ini.Existe) { ini.PoserImage(ImageVodka.De(ImageVodka.ParDefaut)); ini.Ecrire(); }
+            ImageVodka im = ini.Image();
+            LancementVodka.Commande commande;
+            try { commande = LancementVodka.Partie(E.Vodka, p, im, ImageAuLancement(ini), false); }
+            catch (InvalidOperationException x) { Dire("Le jeu ne peut pas être lancé : " + x.Message + ".", "Mauvais"); return; }
+            var resume = new List<string> { "« Continuer ma partie » : " + p.Nom + ", " + PhraseImagePartie(ini, mesuree, E.Vodka.BancJouer.Length > 0) };
+
+            SauvegardesVodka.Copie copie = await Travailler("Copie protégée de ta partie", false, (s, a) => SauvegardesVodka.Garder(E.Racine, c, "avant-partie", DateTime.Now));
+            if (copie == null) return;
+            if (!copie.Reussie) { Dire("La copie protégée de ta partie n'a pas pu se faire (" + copie.Erreur + ") : le jeu n'est pas lancé, pour ne rien risquer.", "Mauvais"); return; }
+            resume.Add(SauvegardesVodka.Phrase(copie));
+
+            LancementVodka.Resultat r = await Jeu("Partie : " + p.Nom, commande, p, "partie");
+            if (r == null) return;
+            Finir(r, resume);
+        }
+
+        // Ce que dit le résumé de l'image d'une partie : celle que reçoit le banc (-Image), ou celle de
+        // settings.ini telle quelle (sans banc). « banc » : le banc est sur ce PC (le PC principal).
+        static string PhraseImagePartie(IniVodka ini, bool mesuree, bool banc)
+        {
+            if (!mesuree) return "image " + NomImageVodka(ini) + (banc ? " ; sans mesure (le banc de ce PC ne connaît pas cette version)" : "");
+            ImageVodka im = ini.Image();
+            return "image " + (im ?? ImageVodka.De(ImageVodka.ParDefaut)).Nom + (im == null ? " (settings.ini disait : " + NomImageVodka(ini) + ")" : "") + " ; partie mesurée par le banc";
+        }
+
+        async Task PartieMesure()
+        {
+            PaquetVodka p = PaquetActif, c = PaquetCommun;
+            if (p == null || c == null || !BoutonBateau(p)) return;
+            if (!p.Pret) { Dire("« " + p.Nom + " » n'est pas complet : il manque " + string.Join(", ", p.Manques) + ".", "Mauvais"); return; }
+            List<string> gene = await Task.Run(() => Vodka.CeQuiTourne());
+            if (gene.Count == 0 && LancementVodka.VodkaTourne()) gene.Add("le jeu tourne déjà (vodka.exe)");
+            if (gene.Count > 0) { Dire("La partie de mesure ne peut pas commencer maintenant : " + string.Join(" ; ", gene) + ".", "Alerte"); return; }
+            ImageVodka im = ImageMesure();
+            if (!await QuestionMesure()) return;
+            var resume = new List<string> { "« Partie de mesure (bateau) » : " + p.Nom + ", image " + im.Nom };
+            SauvegardesVodka.Copie copie = await Travailler("Copie protégée de ta partie", false, (s, a) => SauvegardesVodka.Garder(E.Racine, c, "avant-mesure", DateTime.Now));
+            if (copie == null) return;
+            if (!copie.Reussie) { Dire("La copie protégée de ta partie n'a pas pu se faire (" + copie.Erreur + ") : la partie de mesure n'est pas lancée, pour ne rien risquer.", "Mauvais"); return; }
+            resume.Add(SauvegardesVodka.Phrase(copie));
+            LancementVodka.Resultat r = await Jeu("Partie de mesure : " + p.Nom, LancementVodka.Mesure(E.Vodka, p, im, false), p, "mesure");
+            if (r == null) return;
+            Finir(r, resume);
+        }
+
+        ImageVodka ImageMesure() { return new IniVodka(PaquetCommun.Reglages).Image() ?? ImageVodka.De(ImageVodka.ParDefaut); }
+
+        // (Aussi pour les aperçus : les questions telles qu'elles s'affichent.) Le texte vaut avec la
+        // correction 4.1 du banc : le bouton n'est proposé qu'avec elle (BoutonBateau).
+        internal Task<bool> QuestionMesure()
+        {
+            PaquetVodka p = PaquetActif;
+            ImageVodka im = ImageMesure();
+            return Demander("Partie de mesure (bateau) ?",
+                "Le banc joue la partie du bateau (le début du banc) avec « " + p.Nom + " » et l'image choisie (" + im.Nom + "), dans son propre dossier, avec ses réglages de départ, et la mesure (mémoire, carte, processeur) jusqu'à ce que tu quittes le jeu. Ta partie à toi n'est pas touchée (le launcher en fait d'abord une copie protégée) : « Continuer ma partie » la reprendra ensuite là où tu l'as laissée.",
+                "Lancer la partie de mesure");
+        }
+
+        internal Task<bool> QuestionTouchesOrigine()
+        {
+            return Demander("Remettre les touches d'origine ?", "Toutes les touches reprennent celles d'origine de VODKA (W A S D pour se déplacer, F pour les véhicules, Espace pour sauter...), et la sensibilité de la souris redevient normale. Une copie de tes touches actuelles est gardée à côté du fichier.", "Remettre les touches d'origine");
+        }
+
+        // Lance, laisse le clavier au jeu quand sa fenêtre est là, revient à la fin.
+        async Task<LancementVodka.Resultat> Jeu(string nom, LancementVodka.Commande commande, PaquetVodka p, string quoi)
+        {
+            string sortie = LancementVodka.FichierSortie(p, quoi, DateTime.Now);
+            E.JeuLance = true;
+            Ambiance.Jeu(true);        // plus rien ne bouge dans la fenêtre tant que le jeu tourne
+            OterLeClavier();
+            try
+            {
+                return await Travailler(nom, false, (s, a) =>
+                {
+                    s.Etape = "Démarrage du jeu…";
+                    return LancementVodka.Lancer(commande, p.Exe, sortie,
+                        l => s.Detail = l.Length > 90 ? l.Substring(0, 90) + "…" : l,
+                        pid => { s.Etape = "Le jeu tourne"; LaisserPlaceAuJeu(pid.ToString(CultureInfo.InvariantCulture)); }, a);
+                }, "Ne plus attendre le jeu");
+            }
+            finally { E.JeuLance = false; Ambiance.RegarderLeJeu(); Revenir(); }
+        }
+
+        // La fin d'un lancement (revue 55, point 2.3 : « Le jeu n'a pas démarré : <l'erreur> » quand sa fenêtre
+        // n'a jamais été vue, sans le bloc technique de PowerShell). (Aussi pour les aperçus.)
+        internal void Finir(LancementVodka.Resultat r, List<string> resume)
+        {
+            LancementVodka.Bilan b = LancementVodka.Finir(r);
+            resume.AddRange(b.Lignes);
+            E.DernierePartie = resume;
+            Dire(b.Message, b.Couleur);
+            Rafraichir();
+        }
+    }
+}

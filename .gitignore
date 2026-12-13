@@ -1,0 +1,12 @@
+# Ce qui est fabrique ou ecrit par compiler.ps1 et essais.ps1 : pas des sources.
+/sortie/
+/apercus/
+/apercus-vodka/
+/apercus-autre-pc/
+/resultats/
+/essai-tmp/
+# Les copies d'avant la 1.1.0, gardees a cote a la main.
+/src.avant-1.1/
+*.avant-1.1
+# (Revue 68, R3) Les rapports de publier.ps1 (exe, journaux, audits) : jamais dans un commit.
+/publications/

@@ -1,0 +1,4 @@
+# Cles PUBLIQUES de publication du build HNH (ECDSA P-256 ; blob ECS1 de 72 octets, en base64).
+# La cle privee HNH-Publication reste sur le PC principal, dans le magasin de cles de Windows,
+# non exportable. Creee le 12 dec. 2026 avec l'accord du proprietaire du depot. Une ligne par cle : <nom> <cle>.
+hnh-publication-20261212 RUNTMSAAAACQEECPOk9IPzK+hyQqgQ0KIl76k9ScZzOJDjqpcFzZdqIfeFWE+9H9Nl767tJgqO5EFGlNsTIET5rcKK0TL8jx

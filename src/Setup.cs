@@ -1,0 +1,303 @@
+// HNH Launcher : le pack HNH-Setup (point 6.6 de la demande), pour les autres PC.
+// Le pack est un dossier (et le même en .zip) :
+//   HNH-Setup.exe     le launcher lui-même ; lancé depuis ce dossier, il ouvre « Installer le jeu »
+//   LISEZMOI.html     le guide, en français simple
+//   paquet\HNH-…\     une publication signée (hnh-publication.json, .sig, un fichier par contenu)
+// Ce qui part : le launcher et notre build VODKA (outil\vodka), avec les textes de licence des runtimes
+// de tiers et le runtime Visual C++ (fichiers redistribuables de Visual Studio, à côté de vodka.exe).
+// Ce qui ne part jamais : le jeu, le dump, le cache, les réglages, touches et journaux de ce PC, les
+// symboles de débogage (vodka.pdb), les scripts de VODKA qui téléchargent, le jeton GitHub. Le choix
+// se fait par une liste de ce qui part (tout fichier inconnu reste ici), puis par Classement.Jamais,
+// puis par le contrôle « nom et taille d'un fichier du jeu de ce PC ».
+//   "HNH Launcher.exe" --preparer-setup <sortie> --vodka <outil\hnh-vodka> --version HNH-AAAA.MM.JJ.N --cle-windows
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Hnh
+{
+    sealed class OptionsSetup
+    {
+        public string Vodka = "";              // notre build : le dossier qui porte VODKA\vodka.exe et BUILD.txt (outil\hnh-vodka)
+        public string Sortie = "";             // où ranger HNH-Setup\ et HNH-Setup.zip
+        public string Version = "";            // HNH-AAAA.MM.JJ.N
+        public string Precedente = "";
+        public Func<byte[], byte[]> Signer;
+        public string ExeLauncher;             // null : le launcher qui tourne
+        public string RedistVc;                // null : celui de Visual Studio sur ce PC
+        public string DossierJeu;              // le jeu de ce PC (contrôle des noms et tailles), facultatif
+        public bool SansZip;
+        // Un dossier VODKA qui a les textes de licence des runtimes de tiers (outil\hnh-vodka\VODKA) : pris pour
+        // ceux de ce paquet qui n'en ont pas, quand leurs fichiers sont les mêmes (noms et tailles). Facultatif.
+        public string Licences;
+    }
+
+    sealed class BilanSetup
+    {
+        public bool Reussi;
+        public string Message = "";
+        public string Dossier = "", Zip = "";
+        public ManifestePublication M;
+        public readonly List<string> Laisses = new List<string>();   // fichiers de notre build qui restent sur ce PC, avec la raison
+        public readonly List<string> Refus = new List<string>();
+        public long TailleZip;
+        public double Secondes;
+    }
+
+    static class Setup
+    {
+        public const string NomExe = "HNH-Setup.exe";
+        public const string NomLisezmoi = "LISEZMOI.html";
+        public const string NomDossier = "HNH-Setup";
+        public const string NomZip = "HNH-Setup.zip";
+
+        // Ce qui part du dossier VODKA de notre build. Tout le reste y reste.
+        static readonly string[] fichiersVodka = { "vodka.exe", "launch-banc.ps1", "readme.md", "changelog.md", "license" };
+        static readonly string[] dossiersVodka = { "shader-replace", "licenses", "d3d12", "dlss", "fsr", "xess", "streamline" };
+        static readonly Dictionary<string, string> raisons = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "vodka.pdb", "symboles de débogage : restent sur ce PC" },
+            { "bindings.ini", "touches de ce PC" },
+            { "scripts", "scripts de VODKA (get-runtimes.ps1 télécharge) : jamais distribués" },
+            { "vodka-launcher.exe", "programme de VODKA : pas à nous" },
+            { "vodka-setup.exe", "programme de VODKA : pas à nous" }
+        };
+
+        // Le runtime Visual C++ redistribuable de Visual Studio (le plus récent), ou null.
+        public static string TrouverRedistVc()
+        {
+            var candidats = new List<string>();
+            foreach (Environment.SpecialFolder pf in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+            {
+                string vs = Path.Combine(Environment.GetFolderPath(pf), "Microsoft Visual Studio");
+                if (!Directory.Exists(vs)) continue;
+                try
+                {
+                    foreach (string annee in Directory.GetDirectories(vs))
+                        foreach (string edition in Directory.GetDirectories(annee))
+                        {
+                            string redist = Path.Combine(edition, "VC", "Redist", "MSVC");
+                            if (!Directory.Exists(redist)) continue;
+                            foreach (string v in Directory.GetDirectories(redist))
+                            {
+                                string x64 = Path.Combine(v, "x64");
+                                if (!Directory.Exists(x64)) continue;
+                                foreach (string crt in Directory.GetDirectories(x64, "Microsoft.VC14*.CRT"))
+                                    if (InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(crt, n)))) candidats.Add(crt);
+                            }
+                        }
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            }
+            return candidats.OrderByDescending(c => VersionFichier(Path.Combine(c, "vcruntime140.dll"))).FirstOrDefault();
+        }
+
+        static Version VersionFichier(string f)
+        {
+            try
+            {
+                FileVersionInfo v = FileVersionInfo.GetVersionInfo(f);
+                return new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart);
+            }
+            catch { return new Version(0, 0); }
+        }
+
+        // La signature par la clé « HNH-Publication » rangée dans Windows : ouverte, jamais créée ici.
+        public static Func<byte[], byte[]> SignerAvecCleWindows()
+        {
+            if (!CngKey.Exists(Signatures.NomCleWindows)) throw new InvalidOperationException("la clé de publication « " + Signatures.NomCleWindows + " » n'est pas dans Windows (elle n'est jamais créée ici)");
+            return octets =>
+            {
+                using (CngKey k = CngKey.Open(Signatures.NomCleWindows))
+                using (var e = new ECDsaCng(k)) return Signatures.Signer(octets, e);
+            };
+        }
+
+        static string Lire(string f) { return File.Exists(f) ? File.ReadAllText(f, Encoding.UTF8) : ""; }
+
+        static bool EstUneLicence(string nom) { string n = nom.ToLowerInvariant(); return n.Contains("licen") || n.Contains("notice"); }
+
+        // (Le paquet de VODKA tel que publié n'a pas les textes de licence de D3D12, DLSS et FSR : ils viennent de
+        // notre build, dossier par dossier, seulement si les fichiers de ce dossier y sont les mêmes.)
+        static void AjouterLicences(string dossierVodka, string licences, string racineVodka, Dictionary<string, string> fichiers, BilanSetup b)
+        {
+            Func<string, List<string>> binaires = dossier => Directory.GetFiles(dossier).Where(f => !EstUneLicence(Path.GetFileName(f)))
+                .Select(f => Path.GetFileName(f).ToLowerInvariant() + "|" + new FileInfo(f).Length).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            foreach (string sous in Directory.GetDirectories(dossierVodka))
+            {
+                string nom = Path.GetFileName(sous);
+                if (Array.IndexOf(Classement.DossiersDeTiers, nom.ToLowerInvariant()) < 0 || Array.IndexOf(dossiersVodka, nom.ToLowerInvariant()) < 0) continue;
+                if (Directory.GetFiles(sous).Any(f => EstUneLicence(Path.GetFileName(f)))) continue;
+                string autre = Path.Combine(licences, nom);
+                if (!Directory.Exists(autre)) continue;
+                if (!binaires(sous).SequenceEqual(binaires(autre))) { b.Laisses.Add("VODKA/" + nom + "/ : texte de licence non repris (ses fichiers ne sont pas ceux de " + autre + ")"); continue; }
+                foreach (string f in Directory.GetFiles(autre).Where(x => EstUneLicence(Path.GetFileName(x))))
+                    fichiers[racineVodka + nom + "/" + Path.GetFileName(f)] = f;
+            }
+        }
+
+        public static BilanSetup Preparer(OptionsSetup o, CancellationToken arret)
+        {
+            var b = new BilanSetup();
+            var sw = Stopwatch.StartNew();
+            string prepa = null;
+            try
+            {
+                string vodka = Chemins.Propre(o.Vodka), sortie = Chemins.Propre(o.Sortie);
+                string dossierVodka = Path.Combine(vodka, "VODKA");
+                // Notre build (BUILD.txt, compilé par compiler-hnh-vodka.ps1), ou le paquet de VODKA tel que publié
+                // (references-copie\vodka-0.6.3 : celui que joue « GTA 6 » sur le PC principal, décision D7 du 12 déc.).
+                bool notreBuild = File.Exists(Path.Combine(vodka, "BUILD.txt"));
+                foreach (string rel in new[] { @"VODKA\vodka.exe", @"VODKA\launch-banc.ps1", @"VODKA\D3D12\D3D12Core.dll", @"VODKA\LICENSE" })
+                    if (!File.Exists(Path.Combine(vodka, rel))) throw new InvalidOperationException("le paquet de VODKA est incomplet : il manque « " + rel + " » dans " + vodka);
+                if (!ManifestePublication.VersionLisible(o.Version)) throw new InvalidOperationException("version illisible : « " + o.Version + " » (attendu : HNH-AAAA.MM.JJ.N)");
+                if (o.Signer == null) throw new InvalidOperationException("aucune clé pour signer");
+                if (sortie.Length == 0 || (sortie + "\\").StartsWith(vodka + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("la sortie ne peut pas être dans notre build");
+                string exe = Chemins.Propre(o.ExeLauncher ?? Chemins.Exe);
+                string redist = o.RedistVc != null ? Chemins.Propre(o.RedistVc) : TrouverRedistVc();
+                if (redist == null || !InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(redist, n))))
+                    throw new InvalidOperationException("le runtime Visual C++ redistribuable (Visual Studio 2022, VC\\Redist\\MSVC\\…\\x64\\Microsoft.VC143.CRT) est introuvable sur ce PC : le pack ne serait pas complet");
+
+                // 1. Ce qui part, et d'où.
+                var fichiers = new Dictionary<string, string>(StringComparer.Ordinal);
+                fichiers[Appli.NomExe] = exe;
+                string racineVodka = InstallUnClic.PaquetVodka.Replace('\\', '/') + "/VODKA/";
+                foreach (string f in Directory.GetFiles(dossierVodka, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    arret.ThrowIfCancellationRequested();
+                    string rel = f.Substring(dossierVodka.Length + 1).Replace('\\', '/');
+                    string[] m = rel.ToLowerInvariant().Split('/');
+                    bool part = m.Length == 1 ? Array.IndexOf(fichiersVodka, m[0]) >= 0 : Array.IndexOf(dossiersVodka, m[0]) >= 0;
+                    if (!part)
+                    {
+                        string raison;
+                        if (!raisons.TryGetValue(m[0], out raison)) raison = "non reconnu : laissé sur ce PC (à ajouter à la liste s'il doit partir)";
+                        b.Laisses.Add("VODKA/" + rel + " : " + raison);
+                        continue;
+                    }
+                    fichiers[racineVodka + rel] = f;
+                }
+                if (notreBuild) fichiers[InstallUnClic.PaquetVodka.Replace('\\', '/') + "/BUILD.txt"] = Path.Combine(vodka, "BUILD.txt");
+                if (!string.IsNullOrEmpty(o.Licences)) AjouterLicences(dossierVodka, Chemins.Propre(o.Licences), racineVodka, fichiers, b);
+                foreach (string n in InstallUnClic.RuntimeVodka) fichiers[racineVodka + n] = Path.Combine(redist, n);
+                foreach (string f in Directory.GetFiles(vodka))
+                {
+                    string n = Path.GetFileName(f);
+                    if (!string.Equals(n, "BUILD.txt", StringComparison.OrdinalIgnoreCase)) b.Laisses.Add(n + " : " + (Classement.Jamais(n) ?? "propre à ce PC"));
+                }
+                foreach (string d in Directory.GetDirectories(vodka))
+                    if (!string.Equals(Path.GetFileName(d), "VODKA", StringComparison.OrdinalIgnoreCase)) b.Laisses.Add(Path.GetFileName(d) + "\\ : " + (Classement.Jamais(Path.GetFileName(d) + "/x") ?? "propre à ce PC"));
+
+                // 2. Les textes écrits pour le pack : la notice du runtime Visual C++ et où est le code source.
+                prepa = Path.Combine(sortie, ".prepa-hnh-setup");
+                if (Directory.Exists(prepa)) Directory.Delete(prepa, true);
+                Directory.CreateDirectory(prepa);
+                Version vVc = VersionFichier(Path.Combine(redist, "vcruntime140.dll"));
+                string notice = Path.Combine(prepa, "VCRUNTIME-NOTICE.txt");
+                File.WriteAllText(notice,
+                    "Runtime Microsoft Visual C++ 2015-2022 (x64), version " + vVc + " : " + string.Join(", ", InstallUnClic.RuntimeVodka) + ".\r\n"
+                    + "(c) Microsoft Corporation. Fichiers redistribuables de Microsoft Visual Studio 2022 (liste REDIST, deploiement a cote du programme),\r\n"
+                    + "copies tels quels depuis le dossier VC\\Redist de Visual Studio. Ils servent a vodka.exe et restent soumis aux termes\r\n"
+                    + "de licence de Microsoft Visual Studio 2022 ; la GPL de VODKA ne s'y applique pas.\r\n", new UTF8Encoding(false));
+                fichiers[racineVodka + "licenses/VCRUNTIME-NOTICE.txt"] = notice;
+                string build = Lire(Path.Combine(vodka, "BUILD.txt"));
+                Match commit = Regex.Match(build, @"commit\s+([0-9a-f]{7,40})", RegexOptions.IgnoreCase);
+                string sources = Path.Combine(prepa, "SOURCES.txt");
+                File.WriteAllText(sources,
+                    (notreBuild
+                        ? "HNH build sur VODKA (GPL-3.0-or-later)\r\n\r\n"
+                        + "VODKA\\vodka.exe est compile depuis notre branche hnh-vodka" + (commit.Success ? " (commit " + commit.Groups[1].Value + ")" : "") + " : voir BUILD.txt.\r\n"
+                        + "Le code source correspondant (notre branche et celle de VODKA, avec leur historique) est sur le PC qui a prepare ce pack\r\n"
+                        + "(outil\\code-vodka). VODKA : projet de skuza, derive de larp et de VIctory, sous GPL-3.0 (VODKA\\LICENSE ;\r\n"
+                        + "credits dans VODKA\\licenses).\r\n\r\n"
+                        : "VODKA 0.6.3 (GPL-3.0-or-later), tel que publie par skuza\r\n\r\n"
+                        + "VODKA\\vodka.exe et ses fichiers sont ceux de la version 0.6.3 de VODKA, non modifies (empreintes SHA-256 dans le\r\n"
+                        + "manifeste signe), sauf VODKA\\launch-banc.ps1, ecrit pour HNH. Leur code source est celui du depot de VODKA\r\n"
+                        + "(version 0.6.3), copie sur le PC qui a prepare ce pack (outil\\code-vodka). VODKA : projet de skuza, derive de larp et de\r\n"
+                        + "VIctory, sous GPL-3.0 (VODKA\\LICENSE ; credits dans VODKA\\licenses).\r\n\r\n")
+                    + "Runtimes de tiers, chacun avec son texte de licence : DirectX 12 Agility SDK (VODKA\\D3D12), NVIDIA DLSS (VODKA\\dlss),\r\n"
+                    + "AMD FidelityFX (VODKA\\fsr), runtime Visual C++ (VODKA\\licenses\\VCRUNTIME-NOTICE.txt).\r\n\r\n"
+                    + "Usage strictement personnel, entre nos PC. Aucun fichier du jeu n'est dans ce pack. Le jeu ne vient jamais\r\n"
+                    + "d'un site, d'un serveur de stockage ni de GitHub : il vient du PC qui partage, par le launcher, chiffre, avec le\r\n"
+                    + "code. A la maison, il passe par le reseau de la maison ; ailleurs, par Radmin VPN, a travers la connexion Internet\r\n"
+                    + "des deux PC.\r\n", new UTF8Encoding(false));
+                fichiers[InstallUnClic.PaquetVodka.Replace('\\', '/') + "/SOURCES.txt"] = sources;
+
+                // 3. La publication signée, dans le pack.
+                string dossier = Path.Combine(sortie, NomDossier);
+                string paquet = Path.Combine(dossier, InstallUnClic.DossierPaquet);
+                if (Directory.Exists(dossier))
+                {
+                    // (Un pack précédent de cette sortie : refait de zéro. Ce dossier est celui du pack, fait par cet outil.)
+                    if (!File.Exists(Path.Combine(dossier, NomExe)) && Directory.EnumerateFileSystemEntries(dossier).Any())
+                        throw new InvalidOperationException("« " + dossier + " » existe et n'est pas un pack HNH-Setup : il n'est pas touché");
+                    Directory.Delete(dossier, true);
+                }
+                BilanPublication p = Publication.Preparer(new OptionsPublication
+                {
+                    Fichiers = fichiers, Sortie = Path.Combine(paquet, o.Version), Version = o.Version, Precedente = o.Precedente ?? "",
+                    Base = notreBuild ? "VODKA 0.6.3, hnh-vodka" + (commit.Success ? " " + commit.Groups[1].Value : "") : "VODKA 0.6.3 (tel que publié)", Signer = o.Signer, DossierJeu = o.DossierJeu
+                }, arret);
+                b.Refus.AddRange(p.Refus);
+                if (!p.Reussi) throw new InvalidOperationException("publication refusée : " + p.Message);
+                b.M = p.M;
+
+                // 4. Le programme d'installation (le launcher lui-même) et le guide.
+                File.Copy(exe, Path.Combine(dossier, NomExe), true);
+                byte[] lisezmoi = Installation.Ressource(NomLisezmoi);
+                if (lisezmoi == null) throw new InvalidOperationException("le guide " + NomLisezmoi + " n'est pas rangé dans ce launcher (compiler.ps1)");
+                File.WriteAllBytes(Path.Combine(dossier, NomLisezmoi), lisezmoi);
+
+                // 5. Le contrôle du pack : rien qui ne doive jamais sortir de ce PC.
+                var interdits = new List<string>();
+                foreach (string f in Directory.GetFiles(dossier, "*", SearchOption.AllDirectories))
+                {
+                    string rel = f.Substring(dossier.Length + 1).Replace('\\', '/');
+                    if (rel.StartsWith(InstallUnClic.DossierPaquet + "/", StringComparison.OrdinalIgnoreCase)) continue;   // (les contenus, nommés par empreinte : contrôlés par la publication)
+                    string r = Classement.Jamais(rel);
+                    if (r != null) interdits.Add(rel + " : " + r);
+                }
+                foreach (FichierPublie f in b.M.Fichiers)
+                {
+                    string r = Classement.Jamais(f.Chemin);
+                    if (r != null) interdits.Add(f.Chemin + " : " + r);
+                    if (f.Chemin.IndexOf("jeton", StringComparison.OrdinalIgnoreCase) >= 0 || f.Chemin.IndexOf("token", StringComparison.OrdinalIgnoreCase) >= 0) interdits.Add(f.Chemin + " : ressemble à un jeton");
+                }
+                if (interdits.Count > 0) { Directory.Delete(dossier, true); throw new InvalidOperationException("le pack contenait des fichiers interdits (" + string.Join(" ; ", interdits.Take(3)) + ") : il est retiré"); }
+                b.Dossier = dossier;
+
+                // 6. Le même en .zip (un seul fichier, l'asset de la release de hnh-build).
+                if (!o.SansZip)
+                {
+                    string zip = Path.Combine(sortie, NomZip), tmp = zip + ".tmp-hnh";
+                    if (File.Exists(tmp)) File.Delete(tmp);
+                    ZipFile.CreateFromDirectory(dossier, tmp, CompressionLevel.Optimal, false);
+                    Natif.Remplacer(tmp, zip);
+                    b.Zip = zip;
+                    b.TailleZip = new FileInfo(zip).Length;
+                }
+                b.Reussi = true;
+                b.Message = "Pack " + o.Version + " prêt : " + dossier + (b.Zip.Length > 0 ? " et " + b.Zip + " (" + Texte.Taille(b.TailleZip) + ")" : "") + " ; " + b.M.Fichiers.Count + " fichiers, "
+                    + Texte.Taille(b.M.TailleTotale) + " ; " + b.Laisses.Count + " élément(s) de notre build laissé(s) sur ce PC.";
+            }
+            catch (OperationCanceledException) { b.Message = "Préparation du pack arrêtée."; }
+            catch (Exception e) when (e is InvalidOperationException || e is IOException || e is UnauthorizedAccessException || e is CryptographicException) { b.Message = "Pack non fait : " + e.Message; }
+            finally
+            {
+                try { if (prepa != null && Directory.Exists(prepa)) Directory.Delete(prepa, true); } catch { }
+            }
+            b.Secondes = sw.Elapsed.TotalSeconds;
+            Journal.Info("HNH-Setup : " + b.Message);
+            foreach (string l in b.Laisses) Journal.Info("HNH-Setup, laissé sur ce PC : " + l);
+            foreach (string r in b.Refus) Journal.Alerte("HNH-Setup, refusé : " + r);
+            return b;
+        }
+    }
+}

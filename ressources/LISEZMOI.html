@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HNH build : installer GTA 6 sur ton PC</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 18px; line-height: 1.55; color: #1d1d24; background: #f7f5f2; margin: 0; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  h2 { font-size: 23px; margin: 34px 0 10px; padding-top: 12px; border-top: 2px solid #e2ddd6; }
+  .sous { color: #5b5964; margin: 0 0 22px; }
+  ol li, ul li { margin: 7px 0; }
+  .boite { background: #fff; border: 1px solid #e2ddd6; border-left: 6px solid #d9772b; border-radius: 10px; padding: 12px 18px; margin: 16px 0; }
+  .boite.bleu { border-left-color: #3a7bd5; }
+  .bouton { display: inline-block; background: #2d2b38; color: #fff; border-radius: 6px; padding: 1px 9px; font-weight: 600; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-top: 1px solid #e2ddd6; padding: 8px 6px; vertical-align: top; }
+  td:first-child { width: 42%; font-weight: 600; }
+  .petit { font-size: 15px; color: #5b5964; }
+</style>
+</head>
+<body>
+<main>
+<h1>Installer GTA 6 (HNH build) sur ton PC</h1>
+<p class="sous">HNH build : le jeu, notre version pour PC, et son launcher. Pour nos PC. Usage strictement personnel.</p>
+
+<div class="boite">
+<b>Le plus important :</b> le jeu ne se télécharge jamais depuis Internet. Il vient du PC qui partage, par le launcher : à la maison, par le réseau de la maison ; ailleurs, par Radmin VPN. Il est chiffré et protégé par un code. Il ne passe jamais par GitHub. Le jeu du PC qui partage n'est jamais modifié ni supprimé.
+</div>
+
+<h2>1. Ce qu'il faut</h2>
+<ul>
+  <li>Le lien du dépôt GitHub <b>hnh-build</b> (on te le donne).</li>
+  <li>Le PC qui partage allumé, avec son launcher ouvert. Dans son onglet <b>Téléchargement</b>, il affiche <b>Ce PC partage le jeu</b> et le code à taper.</li>
+  <li>À la maison : ce PC sur la même box que le PC qui partage (Wi-Fi ou câble). Ailleurs : Radmin VPN (partie 3).</li>
+  <li>De la place sur un disque NTFS de ce PC, de préférence un SSD : environ <b>220 Go</b>. Le launcher dit s'il en manque avant de copier.</li>
+  <li>Windows 10 ou 11, 64 bits.</li>
+  <li>Une carte graphique <b>NVIDIA</b>. VODKA, la version du jeu de HNH build, n'est réglée et essayée que sur les cartes NVIDIA. Sur un PC sans carte NVIDIA, le launcher le dit avant de copier quoi que ce soit.</li>
+</ul>
+
+<h2>2. Installer</h2>
+<ol>
+  <li>Ouvre le lien du dépôt GitHub. Dans <b>Releases</b>, télécharge <b>HNH Launcher.exe</b> (un seul fichier, environ 1 Mo).</li>
+  <li>Double-clique sur <b>HNH Launcher.exe</b>.</li>
+  <li>Onglet <b>Téléchargement</b> : clique <span class="bouton">Choisir le dossier</span> et choisis où mettre le jeu, par exemple <b>D:\GTA6-PC</b>. Pas dans Windows, ni dans Program Files, ni dans OneDrive.</li>
+  <li>Tape le code affiché sur le PC qui partage.</li>
+  <li>Clique <span class="bouton">Installer</span>. C'est tout. Le launcher trouve seul le PC qui partage, à la maison ou par Radmin VPN. S'il ne le trouve pas, il te demande son adresse (celle de Radmin VPN commence par 26).</li>
+  <li>Le launcher fait le reste, étape par étape, avec une barre et le temps restant. Il copie le jeu en contrôlant chaque fichier, puis installe HNH build depuis le PC qui partage (signature vérifiée). Il crée sur le bureau <b>GTA 6</b> et <b>HNH Launcher</b>. Au premier lancement, le jeu part des réglages de départ, les mêmes sur tous nos PC (image 2K DLSS Qualité) : tu peux les changer toi-même dans le launcher, onglet <b>Réglages du jeu</b> (l'image, la fluidité, la souris et les touches).</li>
+  <li>La copie prend du temps. À la maison : environ 35 minutes par câble, 1 à 3 heures en Wi-Fi. À distance : d'une heure à une nuit, selon la connexion du PC qui partage. Ces durées sont des estimations. Le PC qui partage reste allumé, son launcher ouvert.</li>
+  <li>À la fin, la page dit <b>Prêt à jouer</b>. Pour jouer, double-clique sur <b>GTA 6</b> sur le bureau. La première partie démarre plus lentement : les shaders se préparent une seule fois.</li>
+</ol>
+
+<div class="boite bleu">
+<b>Si Windows affiche « Windows a protégé votre ordinateur »</b> (SmartScreen) au lancement : c'est normal pour un programme téléchargé qui n'a pas de signature payante. Clique <span class="bouton">Informations complémentaires</span>, puis <span class="bouton">Exécuter quand même</span>. Fais-le seulement pour le HNH Launcher.exe venu du dépôt hnh-build.
+</div>
+
+<h2>3. Pas sur le même réseau : Radmin VPN</h2>
+<ol>
+  <li>Installe Radmin VPN depuis son site officiel, <b>radmin-vpn.com</b> (gratuit).</li>
+  <li>Dans Radmin VPN, menu <b>Réseau</b> (Network), puis <b>Rejoindre un réseau</b> (Join Network). Utilise le nom et le mot de passe qu'on te donne.</li>
+  <li>Dans le launcher, onglet <b>Téléchargement</b>, clique <span class="bouton">Installer</span>. Si le PC qui partage n'est pas trouvé, tape son adresse Radmin (elle commence par 26 et s'affiche dans Radmin VPN).</li>
+</ol>
+<p>Sur le PC qui partage, la case <b>Partager aussi avec mes PC hors de la maison, par Radmin VPN</b> doit être cochée. Tape le code sans te tromper : après 20 codes faux en 24 heures, le partage par Radmin VPN se met en pause jusqu'au lendemain.</p>
+
+<h2>4. Si c'est coupé, ou si quelqu'un joue sur le PC qui partage</h2>
+<ul>
+  <li><b>Une partie sur le PC qui partage</b> : rien n'est envoyé pendant une partie. La copie attend, puis reprend seule quand la partie est finie.</li>
+  <li><b>Wi-Fi ou Radmin VPN coupé, PC qui partage en veille</b> : la copie attend jusqu'à 15 minutes, puis reprend seule où elle en était.</li>
+  <li><b>Plus long, courant coupé, PC éteint</b> : ce n'est pas grave. Relance <b>HNH Launcher</b>, onglet <b>Téléchargement</b>, puis clique <span class="bouton">Reprendre l'installation</span>. Tu n'as pas besoin de retaper le code. Ce qui est déjà copié est gardé.</li>
+</ul>
+
+<h2>5. Une nouvelle version du launcher</h2>
+<p>Pour une nouvelle version, reprends <b>HNH Launcher.exe</b> sur la même page GitHub. La mise à jour automatique viendra plus tard.</p>
+<ol>
+  <li>Ferme le launcher et le jeu.</li>
+  <li>Sur la page GitHub de HNH, clique sur « Releases » (colonne de droite). Dans la version du haut, sous « Assets », clique sur le fichier qui finit par .exe (pas « Source code ») : il arrive dans Téléchargements. Si le navigateur dit qu'il n'est pas couramment téléchargé, choisis « Conserver ».</li>
+  <li>Fais un clic droit sur l'icône « HNH Launcher » du bureau, puis « Ouvrir l'emplacement du fichier » : c'est le dossier du launcher.</li>
+  <li>Dans ce dossier, fais un clic droit sur l'ancien « HNH Launcher », puis « Supprimer » (la petite corbeille).</li>
+  <li>Ouvre Téléchargements (dans le navigateur : « Afficher dans le dossier ») et fais glisser le fichier téléchargé dans le dossier du launcher.</li>
+  <li>Clique une fois sur ce fichier, appuie sur F2 (sur certains portables : Fn + F2), tape HNH Launcher, puis Entrée, même s'il s'appelle « HNH.Launcher (1) ».</li>
+  <li>Lance le launcher par l'icône « HNH Launcher » du bureau. Si Windows affiche « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même », seulement pour ce fichier pris sur notre page GitHub. Même jeu, même sauvegarde, mêmes réglages : rien à réinstaller.</li>
+</ol>
+<p>Aucun jeton GitHub n'est à créer pour ce PC.</p>
+
+<h2>6. Jouer en coop</h2>
+<p>Le bouton <b>Coop</b> arrive dans une prochaine version. Tous les PC devront avoir la même version de HNH build. Le launcher le vérifiera avant de rejoindre une partie, et proposera la mise à jour. Chaque PC garde ses propres réglages.</p>
+
+<h2>7. Si ça bloque</h2>
+<p>Le launcher écrit en rouge ce qui ne va pas, et en dessous ce qu'il faut faire. Fais-le, puis clique <span class="bouton">Réessayer</span>. Ce qui est déjà copié est gardé.</p>
+<table>
+  <tr><td>« … est dans un dossier de Windows ou des programmes » ou « … est dans OneDrive »</td><td>Choisis un autre dossier, par exemple <b>D:\GTA6-PC</b>.</td></tr>
+  <tr><td>« Le disque … est en FAT32 » (ou exFAT) : « le jeu demande un disque NTFS »</td><td>Choisis un dossier sur un autre disque de ce PC (le disque de Windows, C:, est toujours en NTFS).</td></tr>
+  <tr><td>« Il n'y a pas assez de place » ou « Il manque … Go »</td><td>Libère de la place : vide la corbeille, ou désinstalle un jeu dont tu ne te sers plus. Ou choisis un autre disque.</td></tr>
+  <tr><td>« Ce PC n'a pas de carte graphique NVIDIA »</td><td>Rien n'a été copié. Sans carte NVIDIA, le jeu risque de ne pas marcher (sur une carte AMD, VODKA plante souvent). Pour essayer quand même : <span class="bouton">Installer quand même</span>.</td></tr>
+  <tr><td>« Ce code n'est pas celui que … affiche »</td><td>Regarde le code sur le PC qui partage et tape-le à nouveau.</td></tr>
+  <tr><td>« Le PC qui partage n'a pas répondu » ou « … ne répond pas »</td><td>Vérifie que le PC qui partage est allumé et son launcher ouvert, onglet <b>Téléchargement</b>. Ce PC doit être sur la même box, ou dans son réseau Radmin VPN. Si Windows demande sur le PC qui partage d'<b>autoriser l'accès</b> au launcher, c'est la personne de ce PC qui clique.</td></tr>
+  <tr><td>« … ne partage pas le jeu avec ce PC »</td><td>Le launcher du PC qui partage doit être en version 1.5.0 ou plus. Ailleurs qu'à la maison, la case Radmin VPN doit être cochée sur ce PC-là (partie 3).</td></tr>
+  <tr><td>« Le jeu tourne sur … »</td><td>Rien à faire : la copie reprend seule quand la partie est finie sur le PC qui partage.</td></tr>
+  <tr><td>« Le PC qui partage n'a pas encore HNH build à partager »</td><td>Préviens la personne du PC qui partage : sur ce PC-là, il faut HNH build prêt à partager (launcher ouvert, onglet <b>Téléchargement</b>). Puis clique <span class="bouton">Réessayer</span> : le jeu déjà copié est gardé.</td></tr>
+  <tr><td>« HNH build ne s'est pas installé »</td><td>Clique <span class="bouton">Réessayer</span>. Si ça recommence, préviens la personne du PC qui partage : la publication rangée sur ce PC-là est sans doute abîmée.</td></tr>
+  <tr><td>« Ce jeu est la version … »</td><td>Le PC qui partage n'a pas la bonne version du jeu : HNH build demande la version 1.0.2.1.</td></tr>
+  <tr><td>Toujours bloqué</td><td>Clique <span class="bouton">Diagnostic</span>. Dans la page <b>Rapport</b>, crée un rapport et donne le fichier à la personne du PC qui partage.</td></tr>
+</table>
+
+<h2>8. Autre façon : depuis un disque ou une archive</h2>
+<p>Si le dossier du jeu est déjà sur ce PC, ou sur un disque branché sur ce PC : dans l'onglet <b>Installation et mises à jour</b>, carte <b>Installer le jeu</b>, clique <span class="bouton">Choisir le dossier du jeu…</span>. C'est le dossier qui contient <b>MicrosoftGame.Config</b>, ou le disque lui-même. Pour une archive .zip, .7z ou .rar, clique <span class="bouton">Choisir une archive…</span>. Ne débranche pas le disque pendant la copie. Le dossier ou l'archive d'origine n'est jamais modifié ni supprimé.</p>
+
+<h2>9. À ne jamais faire</h2>
+<ul>
+  <li>Télécharger le jeu sur Internet, ou un programme « pour aller plus vite ».</li>
+  <li>Mettre le jeu sur GitHub, sur un stockage en ligne ou sur un serveur.</li>
+  <li>Donner le code du partage ou le mot de passe du réseau Radmin à quelqu'un d'autre que nous.</li>
+  <li>Couper l'antivirus ou le pare-feu de Windows : le launcher ne le demande jamais.</li>
+</ul>
+<p class="petit">HNH build est fait par notre équipe, pour nos PC. Le launcher téléchargé porte une icône à nous ; les icônes « GTA 6 » et « HNH » des raccourcis sont faites sur chaque PC à partir du jeu installé, et ne quittent jamais ce PC. Le code de notre build est sous licence GPL-3.0 : voir outil\vodka\SOURCES.txt dans l'installation.</p>
+</main>
+</body>
+</html>
