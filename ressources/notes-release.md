@@ -12,6 +12,10 @@ Sur un PC neuf, ce launcher installe le jeu, puis HNH build (ce qui fait tourner
 
 Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier vodka-0.6.3-code-source.zip est le code source de vodka.exe (VODKA 0.6.3, licence GPL-3.0). Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
 
+## Dans la 1.6.2
+
+- **Correctif : « Il manque : game-dir.txt. »** Sur un PC où HNH build est arrivé de cette page après le jeu (bouton « Télécharger le build », installation arrêtée avant la fin, ou PC installé avant la 1.6.1), le launcher n'écrivait pas game-dir.txt, la ligne qui dit à HNH build où est le jeu : le jeu ne se lançait pas. Le launcher l'écrit maintenant tout seul, juste après chaque installation de HNH build et à chaque ouverture, quand le jeu est à sa place (le dossier « jeu » de l'installation). Un game-dir.txt déjà là n'est jamais changé. Le jeu, les réglages et la partie ne sont pas touchés.
+
 ## Dans la 1.6.1
 
 - **Un PC neuf reçoit HNH build tout seul.** L'installation en un clic installe le jeu (depuis ton disque, ton archive ou ton dossier), puis télécharge HNH build depuis cette page, juste après, sans clic de plus. Le jeu, lui, ne vient jamais de GitHub.

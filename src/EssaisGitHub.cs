@@ -1103,6 +1103,7 @@ namespace Hnh
 #if HNH_AVEC_DEPOT_GITHUB && HNH_AVEC_TELECHARGEMENT_BUILD
                 CasDe68(d, g, pubs, exe, m1, m2, shaGros, shaPetit, tailleGros);
                 DecisionH(d, g, pubs, exe, m1, m2, a.Valeur("pair-152"), signerA);
+                CorrectifGameDir(d, g, pubs, signerA);
 #else
                 Titre("Les 3 cas de 6.8 (TelechargementBuild, T1) : absents de cette compilation");
                 Note("src\\TelechargementBuild.cs n'est pas dans cet arbre : les 3 cas (PC vierge, PC qui a déjà le jeu, coupure) et le retour à la version précédente se compilent quand il y est.");
@@ -2325,6 +2326,70 @@ namespace Hnh
                 if (sonde != null) sonde.Dispose();
                 if (ancien != null) ancien.Dispose();
                 try { File.Delete(ReglagesAppli.Fichier); } catch { }
+                Http.BoucleLocale = false;
+            }
+        }
+
+        // ---------- J. Correctif 1.6.2 : game-dir.txt après HNH build venu de GitHub ----------
+
+        // Un PC neuf où le jeu est déjà en place ; HNH build vient du faux GitHub par l'onglet « Télécharger le build » (le moteur,
+        // comme PagesBuildGitHub.ExecuterBuild). Avant la 1.6.2, rien n'écrivait game-dir.txt sur ce chemin, et le jeu ne se lançait
+        // pas (« Il manque : game-dir.txt. »). La publication d'essai a un dossier outil/vodka/VODKA, comme la vraie. (Les noms
+        // sont écrits en clair : ce fichier se compile aussi sur des arbres plus anciens, où cet essai doit échouer.)
+        static void CorrectifGameDir(string d, GitHubSimule g, string pubs, Func<byte[], byte[]> signer)
+        {
+            const string V5 = "HNH-2026.12.13.5";
+            Titre("J. Correctif 1.6.2 : PC neuf, le jeu en place, HNH build depuis le faux GitHub par l'onglet « Télécharger le build » : game-dir.txt à la fin");
+            Http.BoucleLocale = true;
+            Func<Diagnostic> materielAvant = InstallUnClic.MaterielEssai;
+            // (Le profil de ce PC : le matériel d'un autre PC d'essai, jamais celui de ce PC.)
+            InstallUnClic.MaterielEssai = () =>
+            {
+                var dg = new Diagnostic { Coeurs = 6, CoeursRapides = 0, RamInstallee = 16L << 30 };
+                dg.Choisie = new CarteGraphique { Nom = "NVIDIA GeForce RTX 3060 Ti (essai)", Fabricant = "nvidia", Materielle = true, MemoireDediee = 8L << 30 };
+                dg.Cartes.Add(dg.Choisie);
+                return dg;
+            };
+            try
+            {
+                string p5 = Path.Combine(d, "paquets", "v5");
+                CopierDossier(Path.Combine(d, "paquets", "v2"), p5);
+                EcrireTexte(P(p5, "outil/vodka/VODKA/LISEZ-MOI-essai.txt"), "Publication d'essai : le dossier VODKA de HNH build.\r\n");
+                BilanPublication b5 = Publier(p5, Path.Combine(pubs, V5), V5, signer);
+                Verif("publication d'essai " + V5 + " préparée, avec un dossier outil/vodka/VODKA", b5.Reussi, b5.Message);
+                if (!b5.Reussi) return;
+                g.Public = true;
+                g.ViderReleases();
+                g.AjouterRelease(V5, Path.Combine(pubs, V5));
+                g.Effacer();
+                string pc = Path.Combine(d, "pc-neuf-avec-jeu-162");
+                PoserJeu(pc);
+                string jeu = Path.Combine(pc, InstallJeu.DossierJeu);
+                File.Copy(Chemins.Exe, Path.Combine(jeu, "game_scarlett_master.exe"), true);   // (un vrai programme, celui-ci, jamais lancé)
+                int nJeu;
+                string jeuAvant = Liste(jeu, true, out nJeu);
+                string paquet = P(pc, "outil/vodka"), gd = Path.Combine(paquet, "game-dir.txt"), pci = Path.Combine(paquet, InstallUnClic.ProfilPc.NomFichier);
+                Verif("avant : le jeu est là, rien d'autre (ni outil\\vodka, ni game-dir.txt)", File.Exists(Path.Combine(jeu, "game_scarlett_master.exe")) && !Directory.Exists(paquet) && MajDepot.Installee(pc) == null);
+                EtatBuild e = Rejouer(() => Bouton(g, pc).Executer(new Suivi(), CancellationToken.None), Occ);
+                Verif("HNH build " + V5 + " installé depuis le faux GitHub : à jour, le jeu vu, conforme (SHA-256 relus)",
+                    e.Etape == EtapeBuild.AJour && e.JeuPresent && e.VersionInstallee == V5 && Ecarts(pc, b5.M) == "conforme", e + " ; " + Ecarts(pc, b5.M));
+                byte[] o = File.Exists(gd) ? File.ReadAllBytes(gd) : new byte[0];
+                Verif("game-dir.txt est là à la fin : « " + jeu + " », puis CRLF, en UTF-8 sans marque",
+                    o.SequenceEqual(new UTF8Encoding(false).GetBytes(jeu + "\r\n")), File.Exists(gd) ? o.Length + " octets : « " + Encoding.UTF8.GetString(o).Replace("\r\n", "\\r\\n") + " »" : "absent");
+                string profil = File.Exists(pci) ? File.ReadAllText(pci, Encoding.ASCII) : "";
+                Verif("le profil de ce PC (hnh-pc.ini), qui manquait, est écrit aussi (matériel d'essai : Series S, 6 fils)",
+                    profil.Contains("\r\nconsole=series-s\r\nsubrender_workers=6\r\n"), profil.Length > 0 ? profil.Replace("\r\n", " | ") : "absent");
+                PaquetVodka pv = Vodka.Lire("vodka-publie", paquet, Vodka.NomPublie);
+                Verif("le paquet ne dit plus « Il manque : game-dir.txt » (il ne lui manque que ce que la publication d'essai n'a pas)",
+                    !pv.Manques.Contains("game-dir.txt") && pv.Manques.All(x => x.StartsWith(@"VODKA\", StringComparison.Ordinal)) && Chemins.Memes(pv.DossierJeu, jeu), "manque : " + string.Join(", ", pv.Manques));
+                int nJeu2;
+                Verif("le jeu n'est pas touché (noms, tailles, dates, SHA-256)", Liste(jeu, true, out nJeu2) == jeuAvant && nJeu2 == nJeu, nJeu + " fichiers");
+                Verif("ni game-dir.txt ni hnh-pc.ini ne sont demandés au faux GitHub ni dans la publication", b5.M.Chercher("outil/vodka/game-dir.txt") == null && b5.M.Chercher("outil/vodka/hnh-pc.ini") == null
+                    && g.Demandes(x => x.Chemin.IndexOf("game-dir", StringComparison.OrdinalIgnoreCase) >= 0 || x.Chemin.IndexOf("hnh-pc", StringComparison.OrdinalIgnoreCase) >= 0).Count == 0);
+            }
+            finally
+            {
+                InstallUnClic.MaterielEssai = materielAvant;
                 Http.BoucleLocale = false;
             }
         }

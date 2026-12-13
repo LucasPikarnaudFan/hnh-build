@@ -11,13 +11,12 @@ Le launcher HNH et son code, pour nos PC. Le jeu n'est jamais ici : aucun de ses
 
 Il faut une carte graphique NVIDIA et environ 220 Go de libre sur le disque choisi.
 
-## Trois builds au choix
+## Les builds au choix
 
 Dans le launcher, carte « Version du jeu » :
 
 - **HNH build** : notre build basé sur VODKA. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
 - **VODKA** : VODKA 0.6.3 officiel, tel que son auteur le publie. Un clic le télécharge depuis cette page, à côté de HNH build.
-- **Build d'avant** : notre ancienne base, HNH-2026.12.05.2, d'avant VODKA, là où elle est déjà installée.
 
 Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
 

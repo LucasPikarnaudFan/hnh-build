@@ -43,6 +43,8 @@ namespace Hnh
         // Les paquets VODKA de l'installation et la base choisie (des fichiers regardés, rien de lancé).
         public static void LireVodka(Etat e)
         {
+            // (1.6.2, correctif) Avant d'afficher un paquet : game-dir.txt qui manque est écrit si le jeu est là.
+            Vodka.ReparerDossiersJeu(e.Racine);
             e.Vodka = Vodka.Lire(e.Racine, e.Reglages.BaseJeu);
         }
 

@@ -552,6 +552,9 @@ namespace Hnh
                 // 4. Les dossiers des fichiers qui attendent le jeu existent (VODKA s'arrête si shader-replace manque),
                 // puis le launcher en dernier.
                 CreerDossiersEnAttente(p);
+                // 4 bis. (1.6.2, correctif) HNH build : les réglages de ce PC qu'il attend et qui ne sont jamais publiés,
+                // game-dir.txt (s'il manque et que le jeu est là) et le profil de ce PC (s'il manque).
+                if (Builds.De(o.Build) == Builds.Hnh) ReglerCePc();
                 string note = PlacerLauncher(p);
                 EtatBuild ok = Base(null);
                 ok.Source = NomSource(c);
@@ -565,6 +568,19 @@ namespace Hnh
             {
                 return Publier(Echec(ErreurBuild.Disque, "Écriture impossible dans le dossier d'installation : rien n'a changé.", x.Message));
             }
+        }
+
+        // (1.6.2, correctif) Après la mise en place de HNH build : InstallUnClic.ReglerApresBuild sur outil\vodka. Une erreur ici
+        // ne défait jamais la mise en place : elle va au journal, et la page « Jouer » réparera game-dir.txt.
+        void ReglerCePc()
+        {
+            try
+            {
+                string installation = string.IsNullOrEmpty(o.RacineJeu) ? racine : Chemins.Propre(o.RacineJeu);
+                string phrase = InstallUnClic.ReglerApresBuild(installation, Path.Combine(racine, InstallUnClic.PaquetVodka));
+                if (phrase != null) Journal.Info("Après la mise en place du build : " + phrase + ".");
+            }
+            catch (Exception x) { Journal.Erreur("Réglages de ce PC après la mise en place du build", x); }
         }
 
         void CreerDossiersEnAttente(PlanMaj p)

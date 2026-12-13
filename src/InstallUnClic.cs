@@ -740,6 +740,54 @@ namespace Hnh
             return string.Join(" ; ", phrases);
         }
 
+        // (1.6.2, correctif) game-dir.txt : une ligne qui dit où est le jeu, propre à chaque PC, jamais publiée (ParPc,
+        // Publication). Seuls Regler (étape 6) et ReglerAutreBuild l'écrivaient : HNH build arrivé de GitHub après le jeu
+        // (onglet « Télécharger le build », installation arrêtée avant l'étape 6, PC installé avant la 1.6.1) restait sans
+        // lui, et le jeu ne se lançait pas (« Il manque : game-dir.txt. »). La seule réparation : s'il manque dans ce paquet,
+        // et seulement si le jeu est là (<installation>\jeu\game_scarlett_master.exe), il est écrit comme Regler l'écrit
+        // (le dossier du jeu, CRLF, UTF-8 sans marque). Un game-dir.txt qui existe n'est jamais remplacé ; sans le jeu, rien
+        // n'est écrit (« Il manque » reste). null : rien d'écrit ; sinon la phrase.
+        public const string NomDossierJeu = "game-dir.txt";
+        public const string ExeDuJeu = "game_scarlett_master.exe";
+
+        public static string ReparerDossierJeu(string installation, string paquet)
+        {
+            if (string.IsNullOrEmpty(installation) || string.IsNullOrEmpty(paquet)) return null;
+            try
+            {
+                string f = Path.Combine(paquet, NomDossierJeu);
+                if (!Directory.Exists(paquet) || File.Exists(f) || Directory.Exists(f)) return null;
+                string jeu = Path.Combine(installation, InstallJeu.DossierJeu);
+                if (!File.Exists(Path.Combine(jeu, ExeDuJeu))) return null;
+                Publication.EcrireAtomique(f, new UTF8Encoding(false).GetBytes(jeu + "\r\n"));
+                Journal.Info("game-dir.txt manquait dans « " + paquet + " » : écrit, le jeu est dans « " + jeu + " ».");
+                return "il sait où est le jeu (" + jeu + ")";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+            {
+                Journal.Alerte("game-dir.txt manque dans « " + paquet + " » et n'a pas pu être écrit : " + e.Message);
+                return null;
+            }
+        }
+
+        // (1.6.2, correctif) Juste après chaque installation réussie de HNH build depuis GitHub, quel que soit le chemin
+        // (TelechargementBuild : onglet « Télécharger le build », installation en un clic, « Mettre à jour le build ») :
+        // game-dir.txt s'il manque (ReparerDossierJeu), et le profil de ce PC (hnh-pc.ini) s'il manque, comme
+        // ReglerAutreBuild. Rien sans le dossier VODKA du paquet. null : rien d'écrit ; sinon les phrases.
+        internal static string ReglerApresBuild(string installation, string paquet)
+        {
+            if (string.IsNullOrEmpty(installation) || string.IsNullOrEmpty(paquet) || !Directory.Exists(Path.Combine(paquet, "VODKA"))) return null;
+            var phrases = new List<string>();
+            string jeu = ReparerDossierJeu(installation, paquet);
+            if (jeu != null) phrases.Add(jeu);
+            if (!File.Exists(Path.Combine(paquet, ProfilPc.NomFichier)))
+            {
+                try { phrases.Add(ProfilPc.Ecrire(paquet, () => Materiel(() => Diagnostiquer.Faire(installation)))); }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { phrases.Add("profil de ce PC non écrit (" + e.Message + ")"); }
+            }
+            return phrases.Count > 0 ? string.Join(" ; ", phrases) : null;
+        }
+
         // ---------- Le matériel de ce PC ----------
 
         // (Un essai le remplace par celui d'un autre PC : jamais celui du PC qui fait l'essai.)

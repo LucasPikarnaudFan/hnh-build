@@ -324,8 +324,7 @@ namespace Hnh
                 foreach (string[] c in Connus)
                 {
                     string d = Path.Combine(racine, c[1]);
-                    if (File.Exists(Path.Combine(d, "VODKA", "vodka.exe")) || File.Exists(Path.Combine(d, "VODKA", "launch-banc.ps1")))
-                        e.Paquets.Add(Lire(c[0], d, c[2]));
+                    if (EstUnPaquet(d)) e.Paquets.Add(Lire(c[0], d, c[2]));
                 }
                 string victory = Path.Combine(racine, "outil", "victory.exe");
                 e.Secours = File.Exists(victory);
@@ -340,6 +339,32 @@ namespace Hnh
             catch (Exception x) { e.Erreur = x.Message; Journal.Erreur("Lecture des paquets VODKA", x); }
             Choisir(e, baseChoisie);
             return e;
+        }
+
+        // Un dossier est un paquet VODKA de l'installation s'il a VODKA\vodka.exe ou VODKA\launch-banc.ps1.
+        static bool EstUnPaquet(string d)
+        {
+            return File.Exists(Path.Combine(d, "VODKA", "vodka.exe")) || File.Exists(Path.Combine(d, "VODKA", "launch-banc.ps1"));
+        }
+
+        // (1.6.2, correctif) Avant d'afficher ou de lancer un paquet (Horizon.LireVodka, « Continuer ma partie ») : dans chaque
+        // paquet de l'installation, game-dir.txt qui manque est écrit si le jeu est là (InstallUnClic.ReparerDossierJeu). Le PC
+        // resté bloqué sur « Il manque : game-dir.txt. » se répare ainsi tout seul dès que son launcher est à jour. Rend le
+        // nombre de fichiers écrits.
+        public static int ReparerDossiersJeu(string racine)
+        {
+            int n = 0;
+            if (string.IsNullOrEmpty(racine)) return 0;
+            foreach (string[] c in Connus)
+            {
+                try
+                {
+                    string d = Path.Combine(racine, c[1]);
+                    if (EstUnPaquet(d) && InstallUnClic.ReparerDossierJeu(racine, d) != null) n++;
+                }
+                catch (Exception x) { Journal.Erreur("Réparation de game-dir.txt", x); }
+            }
+            return n;
         }
 
         // Le paquet commun (D1) : le premier trouvé, dans l'ordre de Connus (là est la partie du joueur,

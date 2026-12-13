@@ -111,6 +111,7 @@ namespace Hnh
                 Occupe();
                 FinDeLancement();
                 UnAutrePc(d);
+                CorrectifGameDir(d, modele);
                 Banc(d, e);
                 MessagesLongs(d, e);
                 ParPcEtReglages();
@@ -664,6 +665,113 @@ namespace Hnh
             r2.Detache = true;
             LancementVodka.Bilan b2 = LancementVodka.Finir(r2);
             Verif("lancement impossible, ou le launcher n'attend plus : comme avant", b.Message == "Le jeu n'a pas pu être lancé : accès refusé" && b.Couleur == "Mauvais" && b2.Message.StartsWith("Le launcher n'attend plus le jeu", StringComparison.Ordinal), b.Message + " | " + b2.Message);
+        }
+
+        // ---------- (1.6.2, correctif) game-dir.txt : réparé si le jeu est là, jamais remplacé, jamais écrit sans le jeu ----------
+
+        // Un paquet d'essai (outil\vodka) complet sauf game-dir.txt : vodka.exe, launch-banc.ps1 et D3D12Core.dll copiés tels
+        // quels depuis la copie de référence (lus seulement, jamais lancés), et le dossier shader-replace. Avec « avecJeu » :
+        // le jeu, c'est-à-dire un vrai programme (celui-ci) sous le nom du programme du jeu, jamais lancé ; sinon un dossier
+        // « jeu » sans lui.
+        static string PaquetSansGameDir(string installation, string reference, bool avecJeu)
+        {
+            string paquet = Path.Combine(installation, InstallUnClic.PaquetVodka);
+            foreach (string rel in new[] { "vodka.exe", "launch-banc.ps1", Path.Combine("D3D12", "D3D12Core.dll") })
+            {
+                string cible = Path.Combine(paquet, "VODKA", rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(cible));
+                File.Copy(Path.Combine(reference, rel), cible, true);
+            }
+            Directory.CreateDirectory(Path.Combine(paquet, "VODKA", "shader-replace"));
+            string jeu = Path.Combine(installation, InstallJeu.DossierJeu);
+            Directory.CreateDirectory(jeu);
+            if (avecJeu) File.Copy(Chemins.Exe, Path.Combine(jeu, InstallUnClic.ExeDuJeu), true);
+            else Texte(Path.Combine(jeu, InstallJeu.NomConfig), "<Game configVersion=\"1\" />\r\n");
+            return paquet;
+        }
+
+        static void CorrectifGameDir(string d, string modele)
+        {
+            Titre("Correctif 1.6.2 : game-dir.txt qui manque (écrit si le jeu est là ; jamais remplacé ; jamais écrit sans le jeu)");
+            string reference = Path.Combine(modele, "references-copie", "vodka-0.6.3", "VODKA");
+            if (new[] { "vodka.exe", "launch-banc.ps1", Path.Combine("D3D12", "D3D12Core.dll") }.Any(f => !File.Exists(Path.Combine(reference, f))))
+            {
+                Ecrire("  (pas de copie de référence de VODKA dans " + modele + " : sauté)");
+                return;
+            }
+            string racine = Path.Combine(d, "correctif-game-dir");
+            var journal = new List<string>();
+            Action<string> capte = l => { lock (journal) journal.Add(l); };
+            Func<Diagnostic> materielAvant = InstallUnClic.MaterielEssai;
+            // (Le profil de ce PC, écrit après une installation : le matériel d'un autre PC d'essai, jamais celui de ce PC.)
+            InstallUnClic.MaterielEssai = () =>
+            {
+                var dg = new Diagnostic { Coeurs = 6, CoeursRapides = 0, RamInstallee = 16L << 30 };
+                dg.Choisie = new CarteGraphique { Nom = "NVIDIA GeForce RTX 3060 Ti (essai)", Fabricant = "nvidia", Materielle = true, MemoireDediee = 8L << 30 };
+                dg.Cartes.Add(dg.Choisie);
+                return dg;
+            };
+            Journal.LigneAjoutee += capte;
+            try
+            {
+                // 1. Un paquet auquel il ne manque que game-dir.txt, le jeu à sa place.
+                string inst = Path.Combine(racine, "manque-seulement-game-dir");
+                string paquet = PaquetSansGameDir(inst, reference, true);
+                string gd = Path.Combine(paquet, InstallUnClic.NomDossierJeu), jeu = Path.Combine(inst, InstallJeu.DossierJeu);
+                PaquetVodka p0 = Vodka.Lire(inst, "").De("vodka-publie");
+                Verif("avant : le paquet installé (outil\\vodka) est trouvé, et il ne lui manque que game-dir.txt (la page dit « Il manque : game-dir.txt. »)",
+                    p0 != null && p0.Manques.Count == 1 && p0.Manques[0] == "game-dir.txt" && !File.Exists(gd), p0 == null ? "aucun paquet" : "manque : " + string.Join(", ", p0.Manques));
+                // (Ce que fait le tour d'horizon avant d'afficher la page « Jouer » ou de lancer : Horizon.LireVodka.)
+                var etat = new Hnh.Etat { Racine = inst };
+                lock (journal) journal.Clear();
+                Horizon.LireVodka(etat);
+                PaquetVodka p1 = etat.Vodka != null ? etat.Vodka.De("vodka-publie") : null;
+                byte[] o = File.Exists(gd) ? File.ReadAllBytes(gd) : new byte[0];
+                Verif("réparé avant l'affichage : game-dir.txt dit « " + jeu + " », puis CRLF, en UTF-8 sans marque",
+                    o.SequenceEqual(new UTF8Encoding(false).GetBytes(jeu + "\r\n")), File.Exists(gd) ? o.Length + " octets : « " + Encoding.UTF8.GetString(o).Replace("\r\n", "\\r\\n") + " »" : "absent");
+                Verif("le paquet est prêt : rien ne manque, c'est celui qui se lance, et il mène au jeu",
+                    p1 != null && p1.Pret && etat.Vodka.Actif == p1 && Chemins.Memes(p1.DossierJeu, jeu), p1 == null ? "aucun paquet" : "manque : " + (p1.Manques.Count == 0 ? "rien" : string.Join(", ", p1.Manques)) + " ; jeu : " + p1.DossierJeu);
+                List<string> lignes;
+                lock (journal) lignes = journal.Where(l => l.Contains("game-dir.txt manquait")).ToList();
+                Verif("une ligne au journal du launcher", lignes.Count == 1 && lignes[0].Contains(jeu), lignes.Count + " ligne(s)" + (lignes.Count > 0 ? " : " + lignes[0] : ""));
+                Verif("ensuite, plus rien à réparer : la page relue n'écrit plus rien", Vodka.ReparerDossiersJeu(inst) == 0 && File.ReadAllBytes(gd).SequenceEqual(o));
+
+                // 2. Un game-dir.txt qui existe déjà : jamais touché, même s'il ne mène pas au jeu de cette installation.
+                string inst2 = Path.Combine(racine, "game-dir-deja-la");
+                string paquet2 = PaquetSansGameDir(inst2, reference, true);
+                string gd2 = Path.Combine(paquet2, InstallUnClic.NomDossierJeu);
+                Texte(gd2, @"E:\un-autre-dossier\jeu" + "\r\n");
+                File.SetLastWriteTimeUtc(gd2, new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+                string avant2 = Empreinte(gd2);
+                int n2 = Vodka.ReparerDossiersJeu(inst2);
+                string r2 = InstallUnClic.ReparerDossierJeu(inst2, paquet2);
+                string apres2 = InstallUnClic.ReglerApresBuild(inst2, paquet2);    // (ce qui suit une installation de HNH build depuis GitHub)
+                Horizon.LireVodka(new Hnh.Etat { Racine = inst2 });
+                Verif("un game-dir.txt qui existe déjà n'est pas touché (mêmes octets, même date) : ni par la page « Jouer », ni après une installation de HNH build",
+                    Empreinte(gd2) == avant2 && n2 == 0 && r2 == null && (apres2 ?? "").IndexOf("sait où est le jeu", StringComparison.Ordinal) < 0, avant2 + " ; après une installation : " + (apres2 ?? "rien"));
+
+                // 3. Le jeu absent (un dossier « jeu » sans son programme) : rien n'est écrit, « Il manque » reste.
+                string inst3 = Path.Combine(racine, "jeu-absent");
+                string paquet3 = PaquetSansGameDir(inst3, reference, false);
+                string gd3 = Path.Combine(paquet3, InstallUnClic.NomDossierJeu);
+                int n3 = Vodka.ReparerDossiersJeu(inst3);
+                string r3 = InstallUnClic.ReparerDossierJeu(inst3, paquet3);
+                string apres3 = InstallUnClic.ReglerApresBuild(inst3, paquet3);
+                var etat3 = new Hnh.Etat { Racine = inst3 };
+                Horizon.LireVodka(etat3);
+                PaquetVodka p3 = etat3.Vodka != null ? etat3.Vodka.De("vodka-publie") : null;
+                Verif("le jeu absent : game-dir.txt n'est pas écrit (ni par la page « Jouer », ni après une installation) ; « Il manque : game-dir.txt » reste",
+                    !File.Exists(gd3) && n3 == 0 && r3 == null && p3 != null && !p3.Pret && p3.Manques.Contains("game-dir.txt"),
+                    (File.Exists(gd3) ? "game-dir.txt écrit" : "pas de game-dir.txt") + " ; manque : " + (p3 == null ? "aucun paquet" : string.Join(", ", p3.Manques)) + " ; après une installation : " + (apres3 ?? "rien"));
+                string pci = Path.Combine(paquet3, InstallUnClic.ProfilPc.NomFichier);
+                Verif("après une installation, le profil de ce PC (hnh-pc.ini) qui manquait est écrit, même sans le jeu (matériel d'un autre PC d'essai : Series S, 6 fils)",
+                    File.Exists(pci) && File.ReadAllText(pci, Encoding.ASCII).Contains("\r\nconsole=series-s\r\nsubrender_workers=6\r\n"), File.Exists(pci) ? File.ReadAllText(pci, Encoding.ASCII).Replace("\r\n", " | ") : "absent");
+            }
+            finally
+            {
+                Journal.LigneAjoutee -= capte;
+                InstallUnClic.MaterielEssai = materielAvant;
+            }
         }
 
         // ---------- Un autre PC : nom, version, textes (revue 55, points 2.5 et 2.6) ----------

@@ -537,6 +537,15 @@ namespace Hnh
         {
             PaquetVodka p = PaquetActif, c = PaquetCommun;
             if (p == null || c == null) return;
+            // (1.6.2, correctif) Avant de lancer : game-dir.txt qui manque est écrit si le jeu est là, puis les paquets sont relus.
+            if (!p.Pret && Vodka.ReparerDossiersJeu(E.Racine) > 0)
+            {
+                Horizon.LireVodka(E);
+                Rafraichir();
+                p = PaquetActif;
+                c = PaquetCommun;
+                if (p == null || c == null) return;
+            }
             if (!p.Pret) { Dire("« " + p.Nom + " » n'est pas complet : il manque " + string.Join(", ", p.Manques) + ".", "Mauvais"); return; }
             List<string> gene = await Task.Run(() => Vodka.CeQuiTourne());
             // (Si la liste de Windows ne répond pas, au moins vodka.exe par son nom.)
