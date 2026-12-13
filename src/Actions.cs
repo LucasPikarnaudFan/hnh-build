@@ -34,7 +34,10 @@ namespace Hnh
             // (Rien d'installé sur ce PC : l'onglet « Téléchargement », plan du 12 déc. Raccourci « GTA 6 » : la partie.)
             if (!E.InstallationPresente) Aller(PageTelechargementNo);
             else if (JouerAuDemarrage) await JouerParLeRaccourci();
-            if (E.Maj != null && E.Maj.Disponible && !E.Maj.DejaEchouee && !E.DepuisLaSource)
+            // (1.6.0, H6 : la dernière version du build sur GitHub, 5 s au plus, sans rien bloquer ; le launcher ne prend
+            // plus sa propre mise à jour sur la source : elle vient avec le build, par GitHub. PagesBuildGitHub.cs.)
+            VerifierBuildEnFond();
+            if (!MajParGitHubIci && E.Maj != null && E.Maj.Disponible && !E.Maj.DejaEchouee && !E.DepuisLaSource)
             {
                 if (await Demander("Mettre à jour le launcher ?", E.Maj.Phrase + " Le launcher se ferme, le nouveau fichier est mis en place puis relancé. Si le nouveau ne démarre pas, l'ancien revient tout seul.", "Mettre à jour", "Plus tard"))
                 {
@@ -42,13 +45,24 @@ namespace Hnh
                     return;
                 }
             }
-            // Le partage des mises à jour avec les autres PC, si la personne l'a voulu dès l'ouverture.
-            if (E.Reglages.PartageAuto && E.InstallationPresente && E.Partage == null)
+            // Le partage des mises à jour avec les autres PC, si la personne l'a voulu dès l'ouverture (jamais depuis la
+            // 1.5.3 : EntrePc).
+            await PartagerAuDemarrage();
+            if (!E.InstallationPresente && E.DepuisLaSource && E.M != null) await CommencerAssistant();
+        }
+
+        // (1.5.3, décision I : "partage_auto" est ignoré, même à true ; plus aucun port en écoute.)
+        internal bool PartageAuDemarrage { get { return EntrePc.Permis && E.Reglages.PartageAuto && E.InstallationPresente && E.Partage == null; } }
+
+        internal async Task PartagerAuDemarrage()
+        {
+            if (!E.Reglages.PartageAuto || E.Partage != null) return;
+            if (!EntrePc.Permis) { Journal.Info("Partage au démarrage : ignoré (\"partage_auto\" vaut true, mais ce launcher ne partage plus rien depuis la 1.5.3)."); return; }
+            if (PartageAuDemarrage)
             {
                 if (Programmes.JeuEnCours()) Dire("Le jeu tourne : le partage des mises à jour n'a pas été lancé (il relit les fichiers de l'installation). Lance-le depuis « Installation et mises à jour » une fois le jeu fermé.", "Accent");
                 else await Partager(true);
             }
-            if (!E.InstallationPresente && E.DepuisLaSource && E.M != null) await CommencerAssistant();
         }
 
         public async Task TourDHorizon()
@@ -91,6 +105,7 @@ namespace Hnh
 
         async Task ChangerSource(string dossier)
         {
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(dossier)) { Dire("Ce dossier est sur un autre PC. " + EntrePc.Phrase, "Alerte"); return; }
             E.DossierSource = Sources.Propre(dossier);
             E.Reglages.Source = E.DossierSource;
             E.Reglages.Enregistrer();
@@ -117,6 +132,7 @@ namespace Hnh
         {
             var sd = E.Source as SourceDossier;
             if (sd == null || Fenetre == null) return;
+            if (!EntrePc.Permis) { Dire(EntrePc.Phrase, "Alerte"); return; }   // (1.5.3, décision I, revue M3)
             // (C'est Windows qui montre sa boîte de connexion ; rien n'est lu ni gardé ici.)
             int code = sd.ConnecterPartage(new System.Windows.Interop.WindowInteropHelper(Fenetre).Handle);
             if (code != 0) Dire("Windows n'a pas pu se connecter au dossier réseau (code " + code + ").", "Alerte");
@@ -220,6 +236,7 @@ namespace Hnh
         // « auto » : à l'ouverture du launcher.
         async Task Partager(bool auto = false)
         {
+            if (!EntrePc.Permis) { Journal.Info("Partage : pas lancé (ce launcher ne partage plus rien depuis la 1.5.3)."); return; }
             if (E.Partage != null) return;
             if (!E.InstallationPresente) { Dire("Il n'y a pas d'installation à partager sur ce PC.", "Alerte"); return; }
             if (Programmes.JeuEnCours()) { Dire("Le jeu ou l'outil tourne : le partage se prépare quand il est fermé (il relit les fichiers de l'installation).", "Alerte"); return; }
@@ -304,6 +321,7 @@ namespace Hnh
 
         async Task ChercherPc()
         {
+            if (!EntrePc.Permis) { Dire(EntrePc.Phrase, "Alerte"); return; }
             List<PcPartage> l = await Travailler("Recherche des PC qui partagent", false, (s, a) => Decouverte.Chercher(AdresseReseau.PortParDefaut, 1500));
             if (l == null) return;
             // (Ce PC lui-même, s'il partage, répond aussi : il n'est pas proposé.)
@@ -331,6 +349,7 @@ namespace Hnh
         // Le code tapé est essayé avant d'être gardé : le PC répond-il, et connaît-il ce code ?
         async Task ConnecterReseau()
         {
+            if (!EntrePc.Permis) { Dire(EntrePc.Phrase, "Alerte"); return; }
             string code = CodePartage.Normaliser(E.CodeSaisi);
             if (code == null) { Dire("Le code fait 10 caractères, lettres et chiffres (sans 0, 1, I ni O), tel qu'il est affiché sur l'autre PC.", "Alerte"); return; }
             string hote;

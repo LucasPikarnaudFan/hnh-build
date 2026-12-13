@@ -141,6 +141,8 @@ namespace Hnh
         public static ISourceFichiers Ouvrir(string adresse, ReglagesAppli r)
         {
             if (string.IsNullOrWhiteSpace(adresse)) return null;
+            // (1.5.3, décision I : rien sur un autre PC ; EntrePc.)
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(adresse)) return null;
             if (!AdresseReseau.Est(adresse)) return new SourceDossier(adresse);
             string hote;
             int port;
@@ -724,6 +726,8 @@ namespace Hnh
         public static List<PcPartage> Chercher(int port, int attenteMs)
         {
             var trouves = new List<PcPartage>();
+            // (1.5.3, décision I : plus aucune recherche des PC sur le réseau ; EntrePc.)
+            if (!EntrePc.Permis) return trouves;
             var cibles = new List<IPEndPoint>();
             if (CiblesEssai != null) cibles.AddRange(CiblesEssai);
             else
@@ -1067,6 +1071,8 @@ namespace Hnh
         // changée, nom inconnu du réseau), on demande aux PC qui partagent qui il est.
         TcpClient Connecter()
         {
+            // (1.5.3, décision I : la seule porte vers un autre PC ; fermée, rien ne part, pas même une recherche du nom.)
+            if (!EntrePc.Permis) throw new IOException(EntrePc.Phrase);
             var essais = new List<IPEndPoint>();
             IPEndPoint d;
             lock (verrou) d = derniere;
@@ -1111,6 +1117,7 @@ namespace Hnh
 
         static TcpClient Essayer(IPEndPoint p, ref string pourquoi)
         {
+            if (!EntrePc.Permis) { pourquoi = EntrePc.Phrase; return null; }
             if (Reseaux.Joignable(p.Address) == null) { pourquoi = p.Address + " n'est une adresse ni du réseau de la maison ni de Radmin VPN"; return null; }
             var c = new TcpClient(p.AddressFamily);
             try
@@ -1437,6 +1444,8 @@ namespace Hnh
 
         public void Demarrer()
         {
+            // (1.5.3, décision I : ce PC ne donne plus rien ; aucun port en écoute ; EntrePc.)
+            if (!EntrePc.Permis) throw new InvalidOperationException("le partage n'existe plus dans ce launcher (1.5.3)");
             if (offre == null) throw new InvalidOperationException("la liste des fichiers n'est pas prête");
             TcpListener t;
             try

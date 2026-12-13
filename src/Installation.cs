@@ -698,6 +698,8 @@ namespace Hnh
             Journal.Info("Préparation d'une source : de " + racine + " vers " + dossier);
             try
             {
+                // (1.5.3, décision I, revue M2 : jamais une source préparée sur un autre PC, même par la ligne de commande.)
+                if (!EntrePc.Permis && EntrePc.DUnAutrePc(dossier)) throw new InvalidOperationException("Ce dossier est sur un autre PC : la source n'y est pas préparée (ce launcher ne donne rien à un autre PC).");
                 if (!EstUneInstallation(racine)) throw new InvalidOperationException("« " + racine + " » n'est pas une installation de HNH build (ni outil\\victory.exe, ni dossier jeu).");
                 if (Chemins.Memes(racine, dossier) || (dossier + "\\").StartsWith(racine + "\\", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("La source ne peut pas être dans le dossier d'installation lui-même : choisis un autre dossier (clé USB, disque externe, dossier réseau).");

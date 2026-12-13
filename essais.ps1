@@ -27,26 +27,187 @@
 #               copies protegees), puis ses pages en PNG dans .\apercus-vodka, sur une petite installation copiee ;
 #               puis celles d'un autre PC dans .\apercus-autre-pc (revue 55 : sans banc ni secours, Series S,
 #               carte de 8 Go ; ni texte coupe, ni mot de l'equipe hors de l'encadre "Technique")
+#   github      essai-160.exe --essai-github : le bouton "Telecharger le build" (exigence 6.8) contre un faux GitHub
+#               sur 127.0.0.1 seulement (site, API et stockage sur trois ports ; aucun autre reseau, aucune regle de
+#               pare-feu) : depot public, depot prive, Range et reprise, fichier abime, signature fausse, jeton jamais
+#               porte par une redirection, limites 403 et 429, GitHub injoignable (5 s au plus), connexion par code,
+#               jeton DPAPI ; les 3 cas de 6.8, le retour arriere, et la decision H (le build par GitHub seulement :
+#               un faux PC qui partage ne doit recevoir aucune connexion) quand src\TelechargementBuild.cs est la
+#   copie       essai-160.exe --essai-copie-reseau : la copie du jeu par le reseau, en boucle locale avec un relais,
+#               sur des donnees au hasard fabriquees dans D:\HNH-essais-copie (jamais le jeu, jamais sur C:) :
+#               reference, arret et reprise, coupure, octet abime en route, freins par connexion et total, et un
+#               vrai pair 1.5.2 (compile depuis 0a2684d) dans les deux sens
+#   textes      tools\textes-launcher.py sur le programme compile : aucun mot interdit (motif des noms), et aucun
+#               "depot prive" affiche comme un fait
 #   controle    compare outil\ et victory-settings.txt avec controle-avant.txt
 #
-# Regles : rien n'est lance tant que le jeu tourne (code de sortie 3) ; aucune fenetre ; tout
+# essai-160.exe : le programme d'essai de la 1.6.0 (src\EssaisGitHub.cs et src\EssaisCopie.cs, tout sous
+# HNH_ESSAIS_160), compile a part depuis la reponse de compilation de l'application : le launcher publie n'en
+# contient rien. Ses parties propres au code des autres lots se compilent quand ce code est dans l'arbre
+# (src\DepotGitHub.cs, src\TelechargementBuild.cs, MORCEAU dans src\Partage.cs).
+#
+# Sur un autre arbre : -Branche <ref> (le commit, sorti par git archive) ou -AvecTravail <worktree> (son etat de
+# travail, fichiers suivis et nouveaux, seulement lus), pose dans D:\HNH-essais\launcher-1.6.0-essais\arbres avec
+# ces trois fichiers-ci par-dessus ; les etapes demandees y tournent.
+#
+# Regle 29 (13 dec. 2026) : une partie en cours (vodka, victory, game_scarlett_master, larp ; un victory.exe lance par
+# un essai, par sa commande "hardware" ou par son parent, n'en est pas une) n'arrete plus les essais : ils continuent
+# en priorite Idle, sur les coeurs econes (processeurs logiques 16 a 31, masque 0xFFFF0000), et les programmes qu'ils
+# lancent heritent des deux ; le dossier d'essai va sur D: ; D:\HNH-essais\en-cours\launcher-essais-<pid>.txt dit au
+# banc qu'ils tournent. Seul publier.ps1 garde son propre arret. (compiler.ps1 garde le sien tant qu'il n'est pas
+# change : pendant une partie, il ne compile pas, et les essais prennent le programme deja compile.)
+#
+# Regles : aucune fenetre ; tout
 # ce qui est ecrit l'est dans le dossier d'essai (par defaut .\essai-tmp\hnh-launcher-essai-<pid>,
 # retire a la fin sauf avec -Garder), dans .\resultats et dans .\apercus. L'installation modele
 # (C:\GTA6-PC) et le profil de l'utilisateur ne sont que lus.
-# Code de sortie : 0 tout est bon ; 1 au moins un controle en echec ; 2 mauvais appel ; 3 le jeu tourne.
+# Code de sortie : 0 tout est bon ; 1 au moins un controle en echec ; 2 mauvais appel ; 3 rien a essayer (aucun
+# programme compile, et compiler.ps1 refuse de compiler pendant une partie).
 param(
-    [string[]]$Etapes = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'controle'),
+    [string[]]$Etapes = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle'),
     [string]$Dossier = '',
     [string]$Modele = 'C:\GTA6-PC',
-    [switch]$Garder
+    [switch]$Garder,
+    [string]$Branche = '',
+    [string]$AvecTravail = '',
+    [string]$DonneesCopie = 'D:\HNH-essais-copie',
+    [switch]$CopieRapide
 )
 
 $ErrorActionPreference = 'Stop'
 $ici = Split-Path -Parent $MyInvocation.MyCommand.Path
-$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'controle')
+$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle')
 $Etapes = @($Etapes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 foreach ($e in $Etapes) { if ($connues -notcontains $e) { Write-Host "Etape inconnue : $e (connues : $($connues -join ', '))"; exit 2 } }
-if (-not $Dossier) { $Dossier = Join-Path $ici "essai-tmp\hnh-launcher-essai-$PID" }
+
+# Un petit programme sans fenetre (git, tar) : son code et ce qu'il a ecrit.
+function Invoke-Natif([string]$programme, [string]$arguments, [int]$delaiSecondes = 600) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo($programme, $arguments)
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync()
+    $se = $p.StandardError.ReadToEndAsync()
+    $code = -999
+    if ($p.WaitForExit($delaiSecondes * 1000)) { $p.WaitForExit(); $code = $p.ExitCode } else { try { $p.Kill() } catch { } }
+    $t = ''
+    $e = ''
+    try { $t = ([string]$so.Result).Trim() } catch { }
+    try { $e = ([string]$se.Result).Trim() } catch { }
+    return @{ Code = $code; Sortie = $t; Erreurs = $e }
+}
+
+# Sur un autre arbre (-Branche <ref>, ou -AvecTravail <worktree> : son etat de travail, seulement lu) : l'arbre est
+# pose dans D:\HNH-essais\launcher-1.6.0-essais\arbres (sans D: : .\essai-tmp\arbres), ces trois fichiers-ci par-dessus,
+# puis ses essais tournent avec les memes etapes. Le code de sortie est le leur.
+if ($Branche -or $AvecTravail) {
+    $baseArbres = 'D:\HNH-essais\launcher-1.6.0-essais\arbres'
+    if (-not (Test-Path -LiteralPath 'D:\')) { $baseArbres = Join-Path $ici 'essai-tmp\arbres' }
+    if (-not (Test-Path -LiteralPath $baseArbres)) { New-Item -ItemType Directory -Path $baseArbres -Force | Out-Null }
+    $quoi = ''
+    $sha = ''
+    if ($Branche) {
+        $r = Invoke-Natif 'git' ('-C "' + $ici + '" rev-parse --short=7 "' + $Branche + '^{commit}"') 60
+        if ($r.Code -ne 0 -or -not $r.Sortie) { Write-Host "Branche ou commit inconnu : $Branche"; exit 2 }
+        $sha = $r.Sortie.Trim()
+        $nom = ($Branche -replace '[^A-Za-z0-9._-]', '_') + '-' + $sha
+        $quoi = "le commit $sha ($Branche)"
+    } else {
+        $AvecTravail = [System.IO.Path]::GetFullPath($AvecTravail)
+        if (-not (Test-Path -LiteralPath (Join-Path $AvecTravail '.git'))) { Write-Host "Pas un arbre de travail Git : $AvecTravail"; exit 2 }
+        $nom = 'travail-' + (Split-Path -Leaf $AvecTravail) + '-' + (Get-Date -Format 'MMdd-HHmmss')
+        $tete = Invoke-Natif 'git' ('-C "' + $AvecTravail + '" rev-parse --short=7 HEAD') 60
+        $quoi = "l'etat de travail de $AvecTravail (sur " + $tete.Sortie.Trim() + ', fichiers non commites compris) a ' + (Get-Date -Format 'HH:mm')
+    }
+    $arbre = Join-Path $baseArbres $nom
+    if (Test-Path -LiteralPath $arbre) { Remove-Item -LiteralPath $arbre -Recurse -Force }
+    New-Item -ItemType Directory -Path $arbre -Force | Out-Null
+    if ($Branche) {
+        $tar = $arbre + '.tar'
+        $r = Invoke-Natif 'git' ('-C "' + $ici + '" archive -o "' + $tar + '" ' + $sha) 300
+        if ($r.Code -ne 0) { Write-Host ('git archive a echoue : ' + $r.Erreurs); exit 2 }
+        $r = Invoke-Natif 'tar.exe' ('-xf "' + $tar + '" -C "' + $arbre + '"') 300
+        Remove-Item -LiteralPath $tar -Force
+        if ($r.Code -ne 0) { Write-Host ('tar a echoue : ' + $r.Erreurs); exit 2 }
+    } else {
+        $r = Invoke-Natif 'git' ('-C "' + $AvecTravail + '" ls-files -co --exclude-standard') 120
+        if ($r.Code -ne 0) { Write-Host ('git ls-files a echoue : ' + $r.Erreurs); exit 2 }
+        foreach ($rel in @($r.Sortie -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $de = Join-Path $AvecTravail $rel
+            if (-not (Test-Path -LiteralPath $de -PathType Leaf)) { continue }
+            $vers = Join-Path $arbre $rel
+            $dv = Split-Path -Parent $vers
+            if (-not (Test-Path -LiteralPath $dv)) { New-Item -ItemType Directory -Path $dv -Force | Out-Null }
+            Copy-Item -LiteralPath $de -Destination $vers -Force
+        }
+    }
+    foreach ($f in 'src\EssaisGitHub.cs', 'src\EssaisCopie.cs', 'essais.ps1') { Copy-Item -LiteralPath (Join-Path $ici $f) -Destination (Join-Path $arbre $f) -Force }
+    Write-Host "Essais sur $quoi, dans $arbre"
+    [System.IO.File]::WriteAllText((Join-Path $arbre 'arbre-essai.txt'), "Essais sur $quoi`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $arbre 'essais.ps1'), '-Etapes', ($Etapes -join ','), '-Modele', $Modele, '-DonneesCopie', $DonneesCopie)
+    if ($Garder) { $a += '-Garder' }
+    if ($CopieRapide) { $a += '-CopieRapide' }
+    # (Le depot Git reste celui-ci : l'arbre d'essai n'en a pas ; le pair 1.5.2 en sort par git archive.)
+    $env:HNH_ESSAIS_DEPOT = $ici
+    & powershell.exe @a
+    exit $LASTEXITCODE
+}
+
+# Regle 29 (13 dec. 2026) : les parties en cours. Un victory.exe lance par un essai (la commande "hardware" du
+# diagnostic, ou un enfant d'un programme d'essai) n'est pas une partie ; une ligne de commande illisible compte.
+function Test-VictoryDEssai($p) {
+    $ligne = [string]$p.CommandLine
+    if ($ligne -match '(?i)(^|[\s"])-{0,2}hardware([\s"]|$)') { return $true }
+    $parent = $null
+    try { $parent = Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$p.ParentProcessId) -ErrorAction Stop } catch { }
+    if (-not $parent) { return $false }
+    $chemin = [string]$parent.ExecutablePath
+    if (-not $chemin -or $chemin -ieq 'C:\GTA6-PC\HNH Launcher.exe') { return $false }
+    return ($chemin -match '(?i)\\sortie\\|hnh-launcher-essai|\\journal\\atelier\\|\\HNH-essais' -or [string]$parent.Name -match '(?i)^(essai-160|essai-materiel)\.exe$')
+}
+function Get-Parties {
+    $l = @()
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe'" -ErrorAction SilentlyContinue)) {
+        if ($p.Name -ieq 'victory.exe' -and (Test-VictoryDEssai $p)) { continue }
+        $l += $p
+    }
+    return $l
+}
+$script:modePartie = $false
+$script:marquePartie = ''
+# Une fois par lancement de ce script : priorite Idle et coeurs econes (les programmes lances en heritent).
+function Enter-ModePartie([string]$quoi, $parties) {
+    if ($script:modePartie) { return }
+    $script:modePartie = $true
+    $noms = (@($parties | ForEach-Object { '{0} ({1})' -f $_.Name, $_.ProcessId }) -join ', ')
+    $moi = [System.Diagnostics.Process]::GetCurrentProcess()
+    $prio = ''
+    try { $moi.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::Idle; $prio = 'Idle' } catch { $prio = 'non posee (' + $_.Exception.Message + ')' }
+    $coeurs = ''
+    if ([Environment]::ProcessorCount -eq 32) {
+        try { $moi.ProcessorAffinity = [IntPtr][Int64]4294901760; $coeurs = '16 a 31 (masque 0xFFFF0000)' } catch { $coeurs = 'non poses (' + $_.Exception.Message + ')' }
+    } else { $coeurs = 'laisses (' + [Environment]::ProcessorCount + ' processeurs logiques ; le masque 0xFFFF0000 est celui du PC a 32)' }
+    Note ('REGLE 29 : une partie tourne ({0}) au moment de {1} : les essais continuent ; priorite {2} ; coeurs {3} ; les programmes lances en heritent. Dossier d''essai : {4}' -f $noms, $quoi, $prio, $coeurs, $racineEssai)
+    if ($racineEssai -notmatch '^[Dd]:') { Note '  ATTENTION : le dossier d''essai n''est pas sur D: (donne par -Dossier) ; les gros fichiers des etapes github et copie vont sur D: de toute facon.' }
+    if (Test-Path -LiteralPath 'D:\') {
+        try {
+            $dm = 'D:\HNH-essais\en-cours'
+            if (-not (Test-Path -LiteralPath $dm)) { New-Item -ItemType Directory -Path $dm -Force | Out-Null }
+            $script:marquePartie = Join-Path $dm ('launcher-essais-' + $PID + '.txt')
+            [System.IO.File]::WriteAllText($script:marquePartie, ('essais du launcher (essais.ps1, processus {0}) depuis {1:yyyy-MM-dd HH:mm:ss} ; etapes : {2} ; priorite Idle, coeurs 16 a 31 ; arbre : {3}' -f $PID, (Get-Date), ($Etapes -join ', '), $ici) + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
+        } catch { }
+    }
+}
+
+$partieAuDepart = (@(Get-Parties).Count -gt 0)
+if (-not $Dossier) {
+    if ($partieAuDepart -and (Test-Path -LiteralPath 'D:\')) { $Dossier = "D:\HNH-essais\launcher-1.6.0-essais\hnh-launcher-essai-$PID" }
+    else { $Dossier = Join-Path $ici "essai-tmp\hnh-launcher-essai-$PID" }
+}
 $racineEssai = [System.IO.Path]::GetFullPath($Dossier)
 if ($racineEssai -notmatch 'hnh-launcher-essai') { Write-Host 'Le dossier d''essai doit avoir "hnh-launcher-essai" dans son nom.'; exit 2 }
 $vraiLocal = [Environment]::GetEnvironmentVariable('LOCALAPPDATA', 'Process')
@@ -96,8 +257,8 @@ function Get-VersionExe([string]$fichier) {
 
 # Les programmes des essais encore en marche (ceux de ce dossier-ci seulement).
 function Get-Restes {
-    return @(Get-CimInstance Win32_Process -Filter "Name='HNH Launcher.exe' OR Name='hnh-maj.exe' OR Name='essai-vidage.exe' OR Name='essai-materiel.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($ici, [StringComparison]::OrdinalIgnoreCase) })
+    return @(Get-CimInstance Win32_Process -Filter "Name='HNH Launcher.exe' OR Name='hnh-maj.exe' OR Name='essai-vidage.exe' OR Name='essai-materiel.exe' OR Name='essai-160.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($ici + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($racineEssai + '\', [StringComparison]::OrdinalIgnoreCase)) })
 }
 function Wait-FinProcessus([int]$secondes) {
     $fin = (Get-Date).AddSeconds($secondes)
@@ -112,6 +273,7 @@ function Finir([int]$code) {
     foreach ($p in @(Get-Restes)) {
         try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Note "  (processus $($p.ProcessId) $($p.Name) arrete)" } catch { }
     }
+    if ($script:marquePartie) { try { Remove-Item -LiteralPath $script:marquePartie -Force -ErrorAction Stop } catch { } }
     if (-not $Garder) {
         try {
             if (Test-Path -LiteralPath $racineEssai) { Remove-Item -LiteralPath $racineEssai -Recurse -Force }
@@ -125,14 +287,13 @@ function Finir([int]$code) {
     exit $code
 }
 
-# Rien ne se lance tant que le jeu tourne. (Les noms exacts, revue 55 point 2.2 : vodka-launcher,
-# VODKA-Setup et les essais cargo larp_<crate>-<empreinte> des equipes ne sont pas le jeu.)
-function Test-Jeu { return (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(victory|game_scarlett_master|vodka|larp)$' }).Count -gt 0) }
+# Regle 29 : une partie n'arrete plus les essais ; ils passent en priorite Idle sur les coeurs econes (Enter-ModePartie).
+# (Les noms exacts, revue 55 point 2.2 : vodka-launcher, VODKA-Setup et les essais cargo larp_<crate>-<empreinte> des
+# equipes ne sont pas le jeu ; un victory.exe des essais non plus : Get-Parties.)
+function Test-Jeu { return (@(Get-Parties).Count -gt 0) }
 function Assert-PasDeJeu([string]$quoi) {
-    if (Test-Jeu) {
-        Note "LE JEU TOURNE : $quoi n'est pas fait. Recommencer quand il est ferme."
-        Finir 3
-    }
+    $parties = @(Get-Parties)
+    if ($parties.Count -gt 0) { Enter-ModePartie $quoi $parties }
 }
 
 # Lance un programme sans fenetre (et sans lui passer les canaux de ce script), attend sa fin,
@@ -194,7 +355,7 @@ function Invoke-Console([string]$programme, [string]$arguments, [int]$delaiSecon
 # fichiers de vidage de nos programmes (CrashDumps) ; l'absence du dossier de donnees du launcher.
 function Get-Instantane {
     $l = New-Object System.Collections.Generic.List[string]
-    $nos = '^(HNH Launcher\.exe|hnh-maj\.exe|essai-vidage\.exe|essai-materiel\.exe)'
+    $nos = '^(HNH Launcher\.exe|hnh-maj\.exe|essai-vidage\.exe|essai-materiel\.exe|essai-160\.exe)'
     $permis = @{
         (Join-Path $Modele 'outil') = '.'
         $Modele = '^(HNH Launcher\.exe.*|Lanceur\.cmd|LISEZ-MOI\.md|.*\.lnk|outil|jeu|journal|images-enregistrees|maj-hnh)$'
@@ -238,7 +399,7 @@ function Invoke-Compilation([string]$version, [string]$vers, [string]$definition
     $code = $LASTEXITCODE
     if ($trace) { [System.IO.File]::WriteAllLines((Join-Path $resultats $trace), [string[]]$s, $utf8) }
     foreach ($l in $s) { if ($l -match 'octets  sha256|ERREUR|ECHEC|error|warning|Le jeu tourne') { Note "    $l" } }
-    if ($code -eq 3) { Note 'LE JEU TOURNE : la compilation ne s''est pas faite.'; Finir 3 }
+    if ($code -eq 3) { Note '  compiler.ps1 refuse de compiler pendant une partie (son propre garde-fou, hors de ce script) : rien n''est compile.' }
     return $code
 }
 
@@ -247,6 +408,11 @@ function Invoke-Compilation([string]$version, [string]$vers, [string]$definition
 function Etape-Compiler {
     Titre 'Compilation de la version 1.1.0'
     $code = Invoke-Compilation '1.1.0' '' '' -trace 'compilation.txt'
+    if ($code -eq 3) {
+        if (Test-Path -LiteralPath $exe) { Note ('  ATTENTION : les essais prennent le programme deja compile ({0:yyyy-MM-dd HH:mm}) ; a refaire apres la partie si le code a change depuis.' -f (Get-Item -LiteralPath $exe).LastWriteTime); return }
+        Note 'Rien a essayer : aucun programme compile, et compiler.ps1 refuse de compiler pendant une partie.'
+        Finir 3
+    }
     Verif 'compilation' ($code -eq 0 -and (Test-Path -LiteralPath $exe)) "code $code"
     if ($code -ne 0) { Finir 1 }
 }
@@ -478,8 +644,10 @@ function Etape-Maj {
     $env2 = @{ 'LOCALAPPDATA' = $la }
     $avantMaj = Get-Instantane
     $code = Invoke-Compilation '1.2.0' (Join-Path $racineEssai 'v120') '' -sansEssais -trace 'compilation-1.2.0.txt'
+    if ($code -eq 3) { Note '  etape maj non faite : compiler.ps1 refuse de compiler pendant une partie'; return }
     Verif 'version 1.2.0 compilee' ($code -eq 0) "code $code"
     $code2 = Invoke-Compilation '1.3.0' (Join-Path $racineEssai 'v130') 'ESSAI_DEFECTUEUX' -sansEssais -trace 'compilation-1.3.0-defectueuse.txt'
+    if ($code2 -eq 3) { Note '  etape maj non faite : compiler.ps1 refuse de compiler pendant une partie'; return }
     Verif 'version 1.3.0 compilee, faite expres pour ne jamais confirmer' ($code2 -eq 0) "code $code2"
     if ($code -ne 0 -or $code2 -ne 0) { return }
     $v120 = Join-Path $racineEssai 'v120\HNH Launcher.exe'
@@ -705,12 +873,14 @@ function Etape-Noms {
         @('utf16.txt', ('Les ' + $m2 + '.'), $u16, 1, 'trouve (UTF-16)'),
         @('adresse.txt', ('https://github.com/' + $m1 + 'Compte/hnh-build et ' + $m1 + 'Compte/hnh-build'), $utf8SansMarque, 0, 'rien : le nom du compte dans une adresse GitHub est permis'),
         @('adresse-suite.txt', ('https://github.com/compte/' + $m1), $utf8SansMarque, 1, 'trouve : apres le nom du compte, l''adresse est lue'),
+        @('adresse-autre.txt', ('https://github.com/fr' + 'eres/hnh-build'), $utf8SansMarque, 1, 'trouve : un mot interdit a la place du compte (M1, revue de la 1.5.2)'),
         @('edition.txt', ('Windows 11 ' + $m3), $utf8SansMarque, 1, 'trouve : l''exception de l''edition de Windows ne vaut que pour Diagnostic.cs')
     )
     foreach ($t in $temoins) {
         $f = Join-Path $d $t[0]
         [System.IO.File]::WriteAllText($f, ($t[1] + "`r`n"), $t[2])
-        $r = Invoke-Console 'py' ($base + ' --texte "' + $f + '"') 60
+        # (M1 : seul le nom exact du compte est ignore ; celui des temoins.)
+        $r = Invoke-Console 'py' ($base + ' --compte ' + $m1 + 'Compte --texte "' + $f + '"') 60
         Verif ('temoin ' + $t[0] + ' : ' + $t[4]) ($r.Code -eq $t[3]) ('code ' + $r.Code)
     }
     # (La 1.5.1 : l'arbre du commit 3c814c1, publie avant la tache 95, doit etre refuse.)
@@ -740,6 +910,14 @@ function Etape-Apercus {
     }
     if (-not (Test-Path -LiteralPath $apercus)) { New-Item -ItemType Directory -Path $apercus -Force | Out-Null }
     Get-ChildItem -LiteralPath $apercus -File | Where-Object { $_.Extension -eq '.png' -or $_.Name -eq 'controle-textes.txt' } | Remove-Item -Force
+    # (1.5.3, decision I : "partage_auto": true dans les reglages de l'essai ; le launcher doit l'ignorer.)
+    if (-not (Test-Path -LiteralPath $donnees)) { New-Item -ItemType Directory -Path $donnees -Force | Out-Null }
+    $fr = Join-Path $donnees 'reglages.json'
+    $jr = if (Test-Path -LiteralPath $fr) { [System.IO.File]::ReadAllText($fr) } else { '{}' }
+    if ($jr -match '"partage_auto"\s*:\s*(true|false)') { $jr = $jr -replace '"partage_auto"\s*:\s*(true|false)', '"partage_auto": true' }
+    elseif ($jr -match '^\s*\{\s*\}\s*$') { $jr = '{ "partage_auto": true }' }
+    else { $jr = $jr -replace '^\s*\{', '{ "partage_auto": true,' }
+    [System.IO.File]::WriteAllText($fr, $jr, (New-Object System.Text.UTF8Encoding($false)))
     $avant = Get-Instantane
     $code = Start-Cache $exe ('--apercus "{0}" --installation "{1}" --source "{2}" --donnees "{3}" --exe-materiel "{4}"' -f $apercus, $c, $src, $donnees, $exeMateriel) 600 $env2
     $apres = Get-Instantane
@@ -751,6 +929,9 @@ function Etape-Apercus {
     # (19 vues depuis la 1.2.0 : les trois de la page "Reglages du jeu", 06c, 06d et 06e ; 20 depuis la 1.5.0 : "Telechargement", 13.)
     Verif 'toutes les vues sont dessinees (21 vues x 3 formats)' ($vues.Count -eq 63) ("{0} images, {1:0.0} Mo" -f $png.Count, (($png | Measure-Object Length -Sum).Sum / 1MB))
     Verif 'aucun texte coupe' ($code -eq 0) "code $code ; $total"
+    # (1.5.3, decision I : partage_auto a true, aucun port en ecoute, aucune carte ni texte du partage.)
+    $partage = [string]@($controle -split "`r?`n" | Where-Object { $_ -match '^Partage-1\.5\.3' })[0]
+    Verif 'partage_auto a true dans les reglages : aucun partage lance, aucun port en ecoute, aucune carte ni texte du partage' ($partage -match '^Partage-1\.5\.3 : partage_auto=oui ; lance=non ; ports-ecoute=0 \(tcp 0, udp 0\) ; textes-partage=aucun$') $partage
     # (L'ambiance arretee sur deux instants : deux images de plus, et la part de l'image qui change.)
     $ambiance = [string]@($controle -split "`r?`n" | Where-Object { $_ -match '^Ambiance' })[0]
     Verif 'l''ambiance est dessinee a deux instants' ($anim.Count -eq 2 -and $ambiance -match 'en marche' -and $ambiance -notmatch 'NON DESSIN') $ambiance
@@ -975,11 +1156,246 @@ function Etape-Controle {
     foreach ($w in $fenetres) { $liste.Add(('periode des essais : de {0:HH:mm:ss} a {1:HH:mm:ss} (heure de ce PC)' -f $w[0].ToLocalTime(), $w[1].ToLocalTime())) }
     [System.IO.File]::WriteAllLines((Join-Path $resultats 'controle-apres.txt'), [string[]]$liste.ToArray(), $utf8)
     foreach ($l in $liste) { Note "    $l" }
-    Verif 'aucun fichier de outil\ ni victory-settings.txt n''a ete modifie pendant un lancement des essais' ($pendant -eq 0) ("{0} difference(s) avec l'etat du depart, toutes datees hors des lancements" -f $changes)
+    Verif 'aucun fichier de outil\ ni victory-settings.txt n''a ete modifie pendant un lancement des essais' ($pendant -eq 0) $(if ($pendant -eq 0) { "{0} difference(s) avec l'etat du depart, toutes datees hors des lancements" -f $changes } else { "{0} difference(s) avec l'etat du depart, dont {1} datee(s) pendant un lancement des essais" -f $changes, $pendant })
     # (Une fois le launcher livre dans l'installation, ses propres dossiers peuvent s'y trouver :
     # ce controle ne vaut qu'avant. Chaque etape compare deja l'installation avant et apres.)
     if (Test-Path -LiteralPath (Join-Path $Modele 'HNH Launcher.exe')) { Note '    launcher deja livre dans l''installation : le controle "jamais ecrit" ne s''applique plus'; return }
     Verif 'le launcher n''a jamais ecrit dans le vrai profil ni dans la vraie installation' (-not (Test-Path -LiteralPath (Join-Path $vraiLocal 'HNH-Launcher')) -and -not (Test-Path -LiteralPath (Join-Path $Modele 'journal\launcher')) -and -not (Test-Path -LiteralPath (Join-Path $Modele 'journal\rapports')) -and -not (Test-Path -LiteralPath (Join-Path $Modele 'HNH Launcher.exe'))) 'ni %LOCALAPPDATA%\HNH-Launcher, ni journal\launcher, ni journal\rapports, ni HNH Launcher.exe dans l''installation'
+}
+
+# ---------------------------------------------------------------------------------------------
+# La 1.6.0 (tache 107, T6) : le programme d'essai essai-160.exe, le pair 1.5.2, et les etapes github, copie, textes.
+
+function Find-Csc {
+    foreach ($edition in 'Community', 'Professional', 'Enterprise', 'BuildTools') {
+        $c = "C:\Program Files\Microsoft Visual Studio\2022\$edition\MSBuild\Current\Bin\Roslyn\csc.exe"
+        if (Test-Path -LiteralPath $c) { return $c }
+    }
+    return $null
+}
+
+# essai-160.exe d'un arbre : la reponse de compilation de son application (sortie\obj\HNH Launcher.rsp, ecrite par son
+# compiler.ps1), avec ses src\*.cs, HNH_ESSAIS_160 et le point d'entree Hnh.Essais160.
+function Build-Essai160([string]$arbre, [string]$sortieArbre) {
+    $rspApp = Join-Path $sortieArbre 'obj\HNH Launcher.rsp'
+    if (-not (Test-Path -LiteralPath $rspApp)) { Note "  pas de reponse de compilation ($rspApp) : commencer par l'etape compiler"; return $null }
+    $csc = Find-Csc
+    if (-not $csc) { Note '  compilateur csc.exe de Visual Studio 2022 introuvable'; return $null }
+    $src = Join-Path $arbre 'src'
+    $defs = New-Object System.Collections.Generic.List[string]
+    $defs.Add('HNH_ESSAIS_160')
+    if (Test-Path -LiteralPath (Join-Path $src 'DepotGitHub.cs')) { $defs.Add('HNH_AVEC_DEPOT_GITHUB') }
+    if (Test-Path -LiteralPath (Join-Path $src 'TelechargementBuild.cs')) { $defs.Add('HNH_AVEC_TELECHARGEMENT_BUILD') }
+    $partage = Lire (Join-Path $src 'Partage.cs')
+    if ($partage -match 'class ServeurPartage') { $defs.Add('HNH_AVEC_PARTAGE') }
+    if ($partage -match '"MORCEAU"') { $defs.Add('HNH_AVEC_MORCEAU') }
+    $lignes = New-Object System.Collections.Generic.List[string]
+    foreach ($l in [System.IO.File]::ReadAllLines($rspApp)) {
+        $t = $l.Trim().Trim('"')
+        if ($t -match '^/out:') { continue }
+        if ($t -match '^/define:') { foreach ($x in ($t.Substring(8) -split '[;,]')) { if ($x) { $defs.Add($x) } }; continue }
+        if ($t -match '(?i)\.cs$' -and $t -notmatch '(?i)\\obj\\') { continue }
+        $lignes.Add($l)
+    }
+    $exeE = Join-Path $sortieArbre 'essai\essai-160.exe'
+    $dossierE = Split-Path -Parent $exeE
+    if (-not (Test-Path -LiteralPath $dossierE)) { New-Item -ItemType Directory -Path $dossierE -Force | Out-Null }
+    $uniques = @($defs | Select-Object -Unique)
+    $lignes.Add('"/out:' + $exeE + '"')
+    $lignes.Add('/define:' + ($uniques -join ';'))
+    $lignes.Add('/main:Hnh.Essais160')
+    foreach ($f in @(Get-ChildItem -LiteralPath $src -Filter *.cs | Sort-Object Name)) { $lignes.Add('"' + $f.FullName + '"') }
+    $rsp = Join-Path $sortieArbre 'obj\essai-160.rsp'
+    [System.IO.File]::WriteAllLines($rsp, [string[]]$lignes.ToArray(), $utf8)
+    $r = Invoke-Console $csc ('/noconfig "@' + $rsp + '"') 900
+    foreach ($x in @(($r.Sortie -split "`r?`n") | Where-Object { $_ -match 'error CS' } | Select-Object -First 25)) { Note "    $x" }
+    Note ('  essai-160.exe : {0} (code {1} ; {2})' -f $exeE, $r.Code, ($uniques -join ', '))
+    if ($r.Code -ne 0 -or -not (Test-Path -LiteralPath $exeE)) { return $null }
+    return $exeE
+}
+
+# Le pair 1.5.2 des essais de copie : essai-160.exe compile depuis le commit 0a2684d (la 1.5.2) avec les deux fichiers
+# d'essai de cet arbre par-dessus ; garde dans D:\HNH-essais\launcher-1.6.0-essais (refait quand ces fichiers changent).
+$commitPair = '0a2684d'
+function Build-Pair152 {
+    if (-not (Test-Path -LiteralPath 'D:\')) { return $null }
+    $empreinte = (Sha (Join-Path $ici 'src\EssaisCopie.cs')).Substring(0, 8) + (Sha (Join-Path $ici 'src\EssaisGitHub.cs')).Substring(0, 8)
+    $arbre = Join-Path 'D:\HNH-essais\launcher-1.6.0-essais' ('pair-152-' + $commitPair + '-' + $empreinte)
+    $exePair = Join-Path $arbre 'sortie\essai\essai-160.exe'
+    if (Test-Path -LiteralPath $exePair) { Note "  pair 1.5.2 deja compile : $exePair"; return $exePair }
+    if (Test-Path -LiteralPath $arbre) { Remove-Item -LiteralPath $arbre -Recurse -Force }
+    New-Item -ItemType Directory -Path $arbre -Force | Out-Null
+    $tar = $arbre + '.tar'
+    $depotGit = $ici
+    if ($env:HNH_ESSAIS_DEPOT -and (Test-Path -LiteralPath $env:HNH_ESSAIS_DEPOT)) { $depotGit = $env:HNH_ESSAIS_DEPOT }
+    $r = Invoke-Console 'git' ('-C "' + $depotGit + '" archive -o "' + $tar + '" ' + $commitPair) 300
+    if ($r.Code -ne 0) { Note ('  pair 1.5.2 : git archive a echoue (' + $r.Sortie + ')'); return $null }
+    $r = Invoke-Console 'tar.exe' ('-xf "' + $tar + '" -C "' + $arbre + '"') 300
+    Remove-Item -LiteralPath $tar -Force
+    if ($r.Code -ne 0) { Note ('  pair 1.5.2 : tar a echoue (' + $r.Sortie + ')'); return $null }
+    foreach ($f in 'src\EssaisGitHub.cs', 'src\EssaisCopie.cs') { Copy-Item -LiteralPath (Join-Path $ici $f) -Destination (Join-Path $arbre $f) -Force }
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $arbre 'compiler.ps1'), '-Version', '1.5.2', '-SansEssais')
+    $s = @(& powershell.exe @a | ForEach-Object { [string]$_ })
+    $code = $LASTEXITCODE
+    [System.IO.File]::WriteAllLines((Join-Path $resultats 'compilation-pair-152.txt'), [string[]]$s, $utf8)
+    if ($code -ne 0) { Note "  pair 1.5.2 non compile (compiler.ps1 de $commitPair : code $code)"; return $null }
+    return (Build-Essai160 $arbre (Join-Path $arbre 'sortie'))
+}
+
+# Le fichier de resultat d'essai-160.exe : copie dans .\resultats, ses titres, echecs et bilan dans le journal.
+function Show-Resultat([string]$fichier, [string]$copie) {
+    if (-not (Test-Path -LiteralPath $fichier)) { Note "  (pas de resultat : $fichier)"; return }
+    Copy-Item -LiteralPath $fichier -Destination $copie -Force
+    foreach ($l in [System.IO.File]::ReadAllLines($fichier)) { if ($l -match '^(ECHEC|== |BILAN|Moteur|Protocole)') { Note "    $l" } }
+    Note "  resultat complet : $copie"
+}
+
+# Decision H (13 dec., 02h40) : le build se met a jour par GitHub seulement, jamais par le PC qui partage. Ce qui se
+# voit dans le code de l'arbre essaye (les essais qui tournent sont dans essai-160.exe, partie H).
+function Test-DecisionH {
+    $src = Join-Path $ici 'src'
+    $carte = @(); $partage = @(); $lanceur = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $src -Filter '*.cs' | Where-Object { $_.Name -notmatch '^Essais' -and $_.Name -ne 'FauxGitHub.cs' })) {
+        $n = 0
+        foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
+            $n++
+            if ($l -match 'launcher "\s*\+\s*[\w\.]*LauncherVersion\s*\+\s*"\."') { $carte += ('{0}:{1}' -f $f.Name, $n) }
+            if ($l -match 'new DepotPartage\(' -and $f.Name -ne 'InstallUnClic.cs' -and $f.Name -ne 'MajDepot.cs') { $partage += ('{0}:{1}' -f $f.Name, $n) }
+            if ($l -match 'MajLanceur\.Lancer\(') { $lanceur += ('{0}:{1}' -f $f.Name, $n) }
+        }
+    }
+    $t = 'aucune'
+    if ($carte.Count) { $t = 'sans garde : ' + ($carte -join ', ') }
+    Verif 'H : la carte du partage ne peut pas ecrire "launcher ." quand la version est vide' ($carte.Count -eq 0) $t
+    $t = 'seulement InstallUnClic.cs (premiere installation, ecart temporaire a H2 jusqu''a la 1.6.1)'
+    if ($partage.Count) { $t = $partage -join ', ' }
+    Verif 'H : aucune mise a jour du build par le PC qui partage (new DepotPartage hors de la premiere installation)' ($partage.Count -eq 0) $t
+    if ($lanceur.Count) { Note ('  H (a voir) : MajLanceur.Lancer, la mise a jour du launcher depuis la source enregistree (le PC qui partage compris), est encore appele : ' + ($lanceur -join ', ')) }
+    # Decision I (13 dec., 02h55) : ce PC ne donne plus rien a un autre PC ; tout passe par GitHub ou par Internet.
+    # (Integration 1.6.0 : la 1.5.3 garde le code du partage dans le launcher, endormi derriere l'interrupteur EntrePc :
+    # PermisNormal = false, et PermisEssai n'est mis a vrai que dans les modes d'essai de Programme.cs. Un endroit qui
+    # ouvrirait un port ou irait vers un autre PC n'est donc admis que si sa propre methode le garde, avant lui, par
+    # "!EntrePc.Permis ... return/throw". Le retrait de ce code endormi est pour la 1.6.1.)
+    $garde = '!EntrePc\.Permis\b[^;]*\)\s*(\{[^}]*)?\b(return|throw)\b'
+    $membre = '^ {8}[^\s/\[\{\}#]'
+    $ecoute = @(); $versPc = @(); $endormis = @(); $ouvre = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $src -Filter '*.cs' | Where-Object { $_.Name -notmatch '^Essais' -and $_.Name -ne 'FauxGitHub.cs' })) {
+        $lignes = [System.IO.File]::ReadAllLines($f.FullName)
+        for ($i = 0; $i -lt $lignes.Count; $i++) {
+            $l = $lignes[$i]
+            if ($l -match '^\s*//') { continue }
+            if ($l -match 'PermisEssai\s*=\s*true') { $ouvre += ('{0}:{1}' -f $f.Name, ($i + 1)) }
+            $port = $l -match 'new TcpListener\(|new UdpClient\(|new HttpListener\(|\.Bind\(|\.Listen\('
+            $pc = $l -match 'new SourceReseau\(|new DepotPartage\(|new ServeurPartage\('
+            if (-not ($port -or $pc)) { continue }
+            $ou = '{0}:{1}' -f $f.Name, ($i + 1)
+            $garde_ok = $false
+            for ($j = $i - 1; $j -ge 0; $j--) {
+                if ($lignes[$j] -match '^\s*//') { continue }
+                if ($lignes[$j] -match $garde) { $garde_ok = $true; break }
+                if ($lignes[$j] -match $membre) { break }
+            }
+            if ($garde_ok) { $endormis += $ou; continue }
+            if ($port) { $ecoute += $ou }
+            if ($pc) { $versPc += $ou }
+        }
+    }
+    $ep = Join-Path $src 'EntrePc.cs'
+    $texteEp = ''
+    if (Test-Path -LiteralPath $ep) { $texteEp = [System.IO.File]::ReadAllText($ep) }
+    $ferme = ($texteEp -match 'const bool PermisNormal = false;' -and $texteEp -match 'Permis\s*\{\s*get\s*\{\s*return PermisNormal \|\| PermisEssai;')
+    $ouvreAdmis = ($ouvre.Count -eq 0 -or ($ouvre.Count -eq 1 -and $ouvre[0] -match '^Programme\.cs:'))
+    $t = 'EntrePc.cs absent'
+    if ($texteEp) { $t = ('PermisNormal = false : {0} ; PermisEssai mis a vrai : {1}' -f $(if ($ferme) { 'oui' } else { 'NON' }), $(if ($ouvre.Count) { $ouvre -join ', ' } else { 'nulle part' })) }
+    Verif 'I : l''interrupteur EntrePc est ferme dans le launcher (PermisNormal = false ; PermisEssai seulement dans les modes d''essai de Programme.cs)' ($ferme -and $ouvreAdmis) $t
+    $t = 'aucun'
+    if ($ecoute.Count) { $t = 'sans garde : ' + ($ecoute -join ', ') }
+    Verif 'I : aucun port en ecoute atteignable dans le launcher (TcpListener, UdpClient, HttpListener, Bind, Listen hors du code endormi derriere EntrePc.Permis)' ($ecoute.Count -eq 0) $t
+    $t = 'aucune'
+    if ($versPc.Count) { $t = 'sans garde : ' + ($versPc -join ', ') }
+    Verif 'I : aucune connexion atteignable vers un autre PC dans le launcher (SourceReseau, DepotPartage, ServeurPartage hors du code endormi derriere EntrePc.Permis)' ($versPc.Count -eq 0) $t
+    if ($endormis.Count) { Note ('  I : code du partage endormi, garde par EntrePc.Permis dans sa methode (a retirer en 1.6.1) : ' + ($endormis -join ', ')) }
+}
+
+function Etape-GitHub {
+    Titre 'Le build depuis GitHub (exigence 6.8), contre un faux GitHub sur 127.0.0.1 (essai-160.exe --essai-github)'
+    Test-DecisionH
+    $e160 = Build-Essai160 $ici $sortie
+    if (-not $e160) { Verif 'programme d''essai essai-160.exe compile' $false; return }
+    $d = Join-Path $racineEssai 'github'
+    $a = '--essai-github "' + $d + '" --exe-launcher "' + $exe + '"'
+    $pair = Build-Pair152
+    if ($pair) { $a += ' --pair-152 "' + $pair + '"' }
+    $code = Start-Cache $e160 $a 1800
+    Show-Resultat (Join-Path $d 'essai-github-resultat.txt') (Join-Path $resultats 'essai-github-resultat.txt')
+    $demandes = Join-Path $d 'faux-github-demandes.txt'
+    if (Test-Path -LiteralPath $demandes) { Copy-Item -LiteralPath $demandes -Destination (Join-Path $resultats 'faux-github-demandes.txt') -Force }
+    Verif 'essais du build depuis GitHub (faux GitHub, boucle locale)' ($code -eq 0) ('code {0} (le nombre de controles en echec ; -999 : delai depasse)' -f $code)
+}
+
+function Etape-Copie {
+    Titre 'La copie du jeu par le reseau, en boucle locale (essai-160.exe --essai-copie-reseau)'
+    if ((Lire (Join-Path $ici 'src\Partage.cs')) -notmatch 'class ServeurPartage') { Note '  decision I : plus de partage dans cet arbre (src\Partage.cs sans ServeurPartage) : etape sans objet'; return }
+    if (-not (Test-Path -LiteralPath 'D:\')) { Note '  pas de disque D: : etape non faite (regle 29 : jamais les gros fichiers d''essai sur C:)'; return }
+    $e160 = Build-Essai160 $ici $sortie
+    if (-not $e160) { Verif 'programme d''essai essai-160.exe compile' $false; return }
+    $pair = Build-Pair152
+    $d = Join-Path $racineEssai 'copie'
+    $a = '--essai-copie-reseau "' + $d + '" --donnees-copie "' + $DonneesCopie + '"'
+    if ($pair) { $a += ' --pair-152 "' + $pair + '"' }
+    if ($CopieRapide) { $a += ' --rapide' }
+    $code = Start-Cache $e160 $a 7200
+    Show-Resultat (Join-Path $d 'essai-copie-resultat.txt') (Join-Path $resultats 'essai-copie-resultat.txt')
+    Verif 'essais de la copie par le reseau (boucle locale, donnees au hasard sur D:)' ($code -eq 0) ('code {0} (le nombre de controles en echec ; -999 : delai depasse)' -f $code)
+}
+
+# Les touches d'un --json de textes-launcher.py.
+function Read-Touches([string]$json) {
+    $o = @{ Texte = 0; HorsZone = 0; Incoherence = 0; Exception = 0; Textes = @() }
+    if (-not (Test-Path -LiteralPath $json)) { $o.Texte = -1; return $o }
+    $j = (Lire $json) | ConvertFrom-Json
+    foreach ($res in @($j.resultats)) {
+        $o.HorsZone += @($res.hors_zone).Count
+        $o.Incoherence += @($res.incoherences).Count
+        foreach ($t in @($res.touches)) {
+            if ([string]$t.classe -eq 'TEXTE') { $o.Texte++; $o.Textes += [string]$t.texte }
+            elseif ([string]$t.classe -eq 'EXCEPTION') { $o.Exception++ }
+        }
+    }
+    return $o
+}
+
+function Etape-Textes {
+    Titre 'Les textes du programme compile (tools\textes-launcher.py) : aucun mot interdit ; aucun "depot prive" dit comme un fait'
+    $outil = Join-Path $Modele 'tools\textes-launcher.py'
+    if (-not (Test-Path -LiteralPath $outil)) { Verif 'tools\textes-launcher.py present' $false $outil; return }
+    # (Le motif des noms, ecrit de facon a ne pas se trouver lui-meme ; \u00e8 et \u00e9 : ce script reste en ASCII.)
+    $motifNoms = '(?i)l[u]cas|fr[e\u00e8\u00e9]res?\b|famill[e]'
+    $j1 = Join-Path $resultats 'textes-noms.json'
+    $t1 = Join-Path $resultats 'textes-noms.txt'
+    $r1 = Invoke-Console 'py' ('-3 -I -B -X utf8 "' + $outil + '" "' + $exe + '" --motif "' + $motifNoms + '" --json "' + $j1 + '" --sortie "' + $t1 + '"') 900
+    $c1 = Read-Touches $j1
+    Verif 'aucun mot interdit (le motif des noms de tools\textes-launcher.py) dans les textes du programme' ($r1.Code -eq 0 -and $c1.Texte -eq 0 -and $c1.HorsZone -eq 0 -and $c1.Incoherence -eq 0) ('code {0} ; {1} texte(s), {2} hors zone, {3} incoherence(s) ; {4} exception(s) admise(s) (le compte dans l''adresse GitHub, l''edition de Windows) ; rapport : {5}' -f $r1.Code, $c1.Texte, $c1.HorsZone, $c1.Incoherence, $c1.Exception, $t1)
+    foreach ($x in $c1.Textes) { Note "      a lire : $x" }
+    # "prive" : le motif par defaut de l'outil (il le contient), puis le tri : un depot prive dit comme un fait, ou
+    # au conditionnel (si, quand, redevient...), ou un autre emploi du mot.
+    $j2 = Join-Path $resultats 'textes-prive.json'
+    $t2 = Join-Path $resultats 'textes-prive.txt'
+    $r2 = Invoke-Console 'py' ('-3 -I -B -X utf8 "' + $outil + '" "' + $exe + '" --json "' + $j2 + '" --sortie "' + $t2 + '"') 900
+    $c2 = Read-Touches $j2
+    $faits = @()
+    $conditions = @()
+    $autres = @()
+    foreach ($x in $c2.Textes) {
+        if ($x -notmatch '(?i)priv') { continue }
+        $depot = ($x -match '(?i)d[e\u00e9]p[o\u00f4]t[^.\u00bb]{0,40}priv|priv[e\u00e9]e?s?[^.]{0,12}(hnh-build|d[e\u00e9]p[o\u00f4]t)')
+        $condition = ($x -match '(?i)(^|\W)(si|s''il|s\u2019il|quand|lorsque|redevient|devient)\W|public ou priv|\(essai\)')
+        if (-not $depot) { $autres += $x } elseif ($condition) { $conditions += $x } else { $faits += $x }
+    }
+    Verif 'aucun "depot prive" affiche comme un fait' ($c2.Texte -ge 0 -and $faits.Count -eq 0) ('{0} fait(s) ; {1} au conditionnel ; {2} autre(s) emploi(s) de "prive" ; code {3} ; rapport : {4}' -f $faits.Count, $conditions.Count, $autres.Count, $r2.Code, $t2)
+    foreach ($x in $faits) { Note "      FAIT : $x" }
+    foreach ($x in $conditions) { Note "      condition : $x" }
+    foreach ($x in $autres) { Note "      autre : $x" }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1004,6 +1420,9 @@ foreach ($e in $connues) {
             'noms' { Etape-Noms }
             'apercus' { Etape-Apercus }
             'vodka' { Etape-Vodka }
+            'github' { Etape-GitHub }
+            'copie' { Etape-Copie }
+            'textes' { Etape-Textes }
             'controle' { Etape-Controle }
         }
     } catch {

@@ -150,17 +150,39 @@ namespace Hnh
         protected override void Dispose(bool vraiment) { if (vraiment) s.Dispose(); base.Dispose(vraiment); }
     }
 
-    // Une seule mise à jour à la fois sur ce PC (deux launchers ouverts ne déplacent jamais des
-    // fichiers en même temps). Le même fil peut le reprendre ; une coupure le libère d'elle-même.
+    // Une seule mise à jour à la fois par dossier d'installation (deux launchers ouverts sur le même dossier ne
+    // déplacent jamais des fichiers en même temps). Le même fil peut le reprendre ; une coupure le libère d'elle-même.
+    // (1.6.0, remarque des essais de T6 : le nom porte une empreinte du dossier ; un seul nom pour toute la session
+    // Windows faisait attendre l'un sur l'autre deux dossiers sans rapport, des essais ou le vrai launcher.)
     sealed class VerrouMaj : IDisposable
     {
         public const string Occupe = "une autre mise à jour est en cours (un autre launcher ouvert ?) : rien n'a changé.";
         Mutex m;
         VerrouMaj(Mutex m) { this.m = m; }
 
+        public static string Nom(string racine)
+        {
+            return @"Local\HNH-Launcher-maj-depot-" + Hachage.Octets(Encoding.UTF8.GetBytes(Chemins.Propre(racine ?? "").ToLowerInvariant())).Substring(0, 16);
+        }
+
+#if HNH_ESSAIS_160
+        // (Le programme d'essai de T6 seulement, jamais dans le launcher publié : l'ancien nom commun, que plus aucun
+        // code du launcher ne prend depuis la 1.6.0. EssaisGitHub.cs l'attendait avant chaque partie ; il est donc
+        // toujours libre. À retirer quand EssaisGitHub.cs n'en aura plus besoin.)
         public static VerrouMaj Prendre()
         {
             var m = new Mutex(false, @"Local\HNH-Launcher-maj-depot");
+            bool pris;
+            try { pris = m.WaitOne(0); }
+            catch (AbandonedMutexException) { pris = true; }
+            if (!pris) { m.Dispose(); return null; }
+            return new VerrouMaj(m);
+        }
+#endif
+
+        public static VerrouMaj Prendre(string racine)
+        {
+            var m = new Mutex(false, Nom(racine));
             bool pris;
             try { pris = m.WaitOne(0); }
             catch (AbandonedMutexException) { pris = true; }
@@ -187,12 +209,22 @@ namespace Hnh
         public FichierPublie Ancien;      // l'entrée de la version en place, si elle est connue
     }
 
+    // (1.6.0) Comment comparer : sans le cache des empreintes (« Vérifier les fichiers » relit tout), et quels fichiers
+    // attendent (les fichiers tirés du jeu quand le PC qui partage n'est pas là) : ni téléchargés ni posés, et la
+    // version en place reste « à jour » sans eux.
+    sealed class OptionsPlan
+    {
+        public bool SansCache;
+        public Func<FichierPublie, bool> EnAttente;
+    }
+
     sealed class PlanMaj
     {
         public ManifestePublication Nouveau, Installe;
         public PublicationDistante Publication;
         public readonly List<EtapeMaj> Etapes = new List<EtapeMaj>();
         public readonly List<FichierPublie> ATelecharger = new List<FichierPublie>();    // un par contenu distinct
+        public readonly List<FichierPublie> EnAttente = new List<FichierPublie>();       // (1.6.0) à faire venir plus tard (OptionsPlan)
         public long OctetsATelecharger;     // ce qui reste à faire venir (les reprises déduites)
         public long OctetsDejaLa;           // contenus déjà dans le dossier de téléchargement
         public FichierPublie Launcher;      // le launcher de la publication, s'il diffère de celui en place
@@ -220,6 +252,7 @@ namespace Hnh
         public PlanMaj Plan;
         public long OctetsTelecharges, OctetsRepris;
         public double Secondes;
+        public string Code = "";               // (1.6.0) la cause d'un refus ou d'un échec : MajDepot.Code*
     }
 
     sealed class BilanTelechargement
@@ -294,6 +327,10 @@ namespace Hnh
         public const int RetoursGardes = 2;
         public const long MargePlace = 256L * 1024 * 1024;
 
+        // (1.6.0) Les causes d'un refus ou d'un échec (ResultatMaj.Code), pour la fenêtre (TelechargementBuild).
+        public const string CodeReprise = "reprise", CodeOccupe = "occupe", CodeSignature = "signature", CodeFormat = "format",
+            CodePlusAncienne = "plus-ancienne", CodeLauncherMinimum = "launcher-minimum", CodeComparaison = "comparaison", CodeJeu = "jeu";
+
         // Essais : appelé avant chaque étape de la mise en place, avec son rang.
         public static Action<int> PointDeControle;
 
@@ -361,8 +398,18 @@ namespace Hnh
             return i.Exists && i.Length == f.Taille;
         }
 
-        public static PlanMaj Planifier(string racine, ManifestePublication nouveau, ManifestePublication installe, PublicationDistante publication, CacheEmpreintes cache, CancellationToken arret)
+        // Le launcher de la publication remplace-t-il celui en place (qui est différent) ? Oui s'il manque, ou si la
+        // publication ne dit pas sa version ; non (1.6.0) s'il est plus ancien que celui en place.
+        static bool LauncherUtile(string enPlace, string shaEnPlace, string versionPubliee)
         {
+            if (shaEnPlace == null || string.IsNullOrEmpty(versionPubliee)) return true;
+            string v = Installation.VersionExe(enPlace);
+            return string.IsNullOrEmpty(v) || Appli.Comparer(versionPubliee, v) >= 0;
+        }
+
+        public static PlanMaj Planifier(string racine, ManifestePublication nouveau, ManifestePublication installe, PublicationDistante publication, CacheEmpreintes cache, CancellationToken arret, OptionsPlan options = null)
+        {
+            Func<FichierPublie, bool> enAttente = options != null ? options.EnAttente : null;
             racine = Chemins.Propre(racine);
             var p = new PlanMaj { Nouveau = nouveau, Installe = installe, Publication = publication };
             string tel = DossierTelechargement(racine);
@@ -381,9 +428,10 @@ namespace Hnh
                 if (f.EstLauncher)
                 {
                     // (Le launcher se remplace par son propre programme de mise à jour, qui sait revenir en arrière.)
-                    if (sha != f.Sha256) { p.Launcher = f; aFaireVenir(f); }
+                    if (sha != f.Sha256 && LauncherUtile(Local(racine, f.Chemin), sha, nouveau.LauncherVersion)) { p.Launcher = f; aFaireVenir(f); }
                     continue;
                 }
+                if (sha != f.Sha256 && enAttente != null && enAttente(f)) { p.EnAttente.Add(f); continue; }
                 var e = new EtapeMaj { Chemin = f.Chemin, Nouveau = f, Ancien = installe != null ? installe.Chercher(f.Chemin) : null };
                 if (sha == f.Sha256) e.Action = ActionMaj.Garder;
                 else { e.Action = sha == null ? ActionMaj.Ajouter : ActionMaj.Remplacer; aFaireVenir(f); }
@@ -412,7 +460,7 @@ namespace Hnh
 
         // Ce que la source propose, comparé à ce qui est en place. Ne change rien (sauf finir ou défaire
         // une mise en place laissée en plan par une coupure).
-        public static ResultatMaj Verifier(string racine, ISourceDepot source, bool retourExplicite, CancellationToken arret)
+        public static ResultatMaj Verifier(string racine, ISourceDepot source, bool retourExplicite, CancellationToken arret, OptionsPlan options = null)
         {
             var sw = Stopwatch.StartNew();
             racine = Chemins.Propre(racine);
@@ -421,7 +469,11 @@ namespace Hnh
             PublicationLocale installee = Installee(racine);
             r.VersionInstallee = installee != null ? installee.M.Version : "";
             string enPlace = installee != null ? "la version installée (" + installee.M.Version + ") est lancée telle quelle" : "ce qui est installé est lancé tel quel";
-            if (reste != null) return Fin(r, EtatMaj.Echec, "une mise à jour interrompue reste à défaire : " + reste, sw);
+            if (reste != null)
+            {
+                r.Code = reste == VerrouMaj.Occupe ? CodeOccupe : CodeReprise;
+                return Fin(r, EtatMaj.Echec, "une mise à jour interrompue reste à défaire : " + reste, sw);
+            }
 
             PublicationDistante p;
             try { p = source.Derniere(arret); }
@@ -430,19 +482,26 @@ namespace Hnh
             if (p == null || p.Manifeste == null) return Fin(r, EtatMaj.Injoignable, source.Description + " ne donne aucun manifeste : " + enPlace + ".", sw);
 
             string refus = Signatures.Verifier(p.Manifeste, p.Signature, Signatures.ClesDeConfiance());
-            if (refus != null) return Fin(r, EtatMaj.Refusee, "publication « " + p.Nom + " » refusée : " + refus + ". Rien n'est téléchargé ; " + enPlace + ".", sw);
+            if (refus != null) { r.Code = CodeSignature; return Fin(r, EtatMaj.Refusee, "publication « " + p.Nom + " » refusée : " + refus + ". Rien n'est téléchargé ; " + enPlace + ".", sw); }
             ManifestePublication m;
             try { m = ManifestePublication.Lire(Encoding.UTF8.GetString(p.Manifeste)); }
-            catch (FormatException e) { return Fin(r, EtatMaj.Refusee, "publication « " + p.Nom + " » refusée : " + e.Message + ". Rien n'est téléchargé ; " + enPlace + ".", sw); }
+            catch (FormatException e) { r.Code = CodeFormat; return Fin(r, EtatMaj.Refusee, "publication « " + p.Nom + " » refusée : " + e.Message + ". Rien n'est téléchargé ; " + enPlace + ".", sw); }
             r.VersionPubliee = m.Version;
             if (installee != null && (Installation.ComparerVersionsOutil(m.Version, installee.M.Version) ?? 0) < 0 && !retourExplicite)
+            {
+                r.Code = CodePlusAncienne;
                 return Fin(r, EtatMaj.Refusee, "la publication " + m.Version + " est plus ancienne que la version installée (" + installee.M.Version + ") : elle ne s'installe que sur demande expresse.", sw);
+            }
 
-            try { r.Plan = Planifier(racine, m, installee != null ? installee.M : null, p, CacheEmpreintes.Charger(racine), arret); }
+            CacheEmpreintes cache = options != null && options.SansCache ? null : CacheEmpreintes.Charger(racine);
+            try { r.Plan = Planifier(racine, m, installee != null ? installee.M : null, p, cache, arret, options); }
             catch (OperationCanceledException) { return Fin(r, EtatMaj.Annulee, "comparaison arrêtée.", sw); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return Fin(r, EtatMaj.Echec, "comparaison impossible : " + e.Message, sw); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { r.Code = CodeComparaison; return Fin(r, EtatMaj.Echec, "comparaison impossible : " + e.Message, sw); }
             if (r.Plan.LauncherDAbord && r.Plan.Launcher == null)
+            {
+                r.Code = CodeLauncherMinimum;
                 return Fin(r, EtatMaj.Refusee, "la publication " + m.Version + " demande le launcher " + m.LauncherMinimum + " ou plus récent, et n'en apporte pas : elle est refusée.", sw);
+            }
             if (r.Plan.LauncherDAbord)
                 return Fin(r, EtatMaj.LauncherDAbord, "la publication " + m.Version + " demande d'abord le nouveau launcher (" + m.LauncherMinimum + " ou plus) : il se met en place, puis la mise à jour reprend.", sw);
             if (r.Plan.RienAFaire && installee != null && installee.M.Version == m.Version)
@@ -454,7 +513,7 @@ namespace Hnh
         // était, et n'y prend son nom (son empreinte) qu'une fois vérifié.
         public static BilanTelechargement Telecharger(PlanMaj p, ISourceDepot source, string racine, Suivi suivi, CancellationToken arret)
         {
-            using (VerrouMaj v = VerrouMaj.Prendre())
+            using (VerrouMaj v = VerrouMaj.Prendre(racine))
             {
                 if (v == null) return new BilanTelechargement { Message = VerrouMaj.Occupe };
                 return TelechargerSousVerrou(p, source, racine, suivi, arret);
@@ -493,7 +552,7 @@ namespace Hnh
         public static ResultatMaj MettreAJour(string racine, ISourceDepot source, bool retourExplicite, Suivi suivi, CancellationToken arret)
         {
             var sw = Stopwatch.StartNew();
-            if (JeuEnCours()) return Fin(new ResultatMaj(), EtatMaj.Refusee, "le jeu tourne : la mise à jour attendra qu'il soit fermé.", sw);
+            if (JeuEnCours()) return Fin(new ResultatMaj { Code = CodeJeu }, EtatMaj.Refusee, "le jeu tourne : la mise à jour attendra qu'il soit fermé.", sw);
             ResultatMaj r = Verifier(racine, source, retourExplicite, arret);
             if (r.Etat != EtatMaj.Disponible) return r;
             BilanTelechargement t = Telecharger(r.Plan, source, racine, suivi, arret);
@@ -508,7 +567,7 @@ namespace Hnh
         // Pose la nouvelle version. null si c'est fait ; sinon la raison, et l'installation est comme avant.
         public static string Appliquer(PlanMaj p, string racine, CancellationToken arret)
         {
-            using (VerrouMaj v = VerrouMaj.Prendre())
+            using (VerrouMaj v = VerrouMaj.Prendre(racine))
             {
                 if (v == null) return VerrouMaj.Occupe;
                 return AppliquerSousVerrou(p, racine, arret);
@@ -760,7 +819,7 @@ namespace Hnh
         // en place finie est rangée, un retour arrière coupé est mené au bout. null si tout est en ordre.
         public static string Reprendre(string racine)
         {
-            using (VerrouMaj v = VerrouMaj.Prendre())
+            using (VerrouMaj v = VerrouMaj.Prendre(racine))
             {
                 if (v == null) return VerrouMaj.Occupe;
                 return ReprendreSousVerrou(racine);
@@ -794,7 +853,7 @@ namespace Hnh
         // null si c'est fait ; sinon la raison (et rien n'a changé).
         public static string RetourArriere(string racine)
         {
-            using (VerrouMaj v = VerrouMaj.Prendre())
+            using (VerrouMaj v = VerrouMaj.Prendre(racine))
             {
                 if (v == null) return VerrouMaj.Occupe;
                 return RetourArriereSousVerrou(racine);

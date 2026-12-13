@@ -2,7 +2,7 @@
 //  - Classement : ce qui ne va jamais dans une publication (le jeu, ce qui en est tiré, ce qui est
 //    propre à un PC, les programmes de larp ou de VODKA qu'on ne lance ni ne distribue) ;
 //  - ManifestePublication : hnh-publication.json, la liste d'une publication (version, fichiers,
-//    tailles, SHA-256) ;
+//    tailles, SHA-256 ; 1.6.0 : d'où vient chaque contenu, champ facultatif « source », que 1.5.x ignore) ;
 //  - Signatures : la signature ECDSA P-256 de ce manifeste, et les clés de confiance du launcher ;
 //  - Publication.Preparer : range un paquet (notre build) en publication dans un dossier : le
 //    manifeste, sa signature, et un fichier par contenu, nommé par son empreinte. C'est ce que
@@ -140,9 +140,21 @@ namespace Hnh
         public long Taille;
         public string Sha256;        // minuscules ; c'est aussi le nom du fichier dans la publication
         public string Classe;        // « a-nous » ou « redistribuable »
+        // (1.6.0, facultatifs) D'où vient le contenu : « depot » (la release, ou le PC qui partage ; c'est le défaut),
+        // « officiel » (un runtime de tiers à sa source officielle : Url, et pour une archive Dans, Sha256Archive,
+        // TailleArchive) ou « partage » (tiré du jeu : seulement du PC qui partage, jamais de GitHub) ; et le
+        // signataire Authenticode attendu (runtimes de tiers).
+        public string Source = SourcesOfficielles.Depot;
+        public string Url, Dans, Sha256Archive, Signataire;
+        public long TailleArchive;
 
         public string Cle { get { return Chemin.ToLowerInvariant(); } }
         public bool EstLauncher { get { return string.Equals(Chemin, Appli.NomExe, StringComparison.OrdinalIgnoreCase); } }
+        public bool EstOfficiel { get { return Source == SourcesOfficielles.Officiel; } }
+        public bool EstDuPartage { get { return Source == SourcesOfficielles.Partage; } }
+
+        // La provenance, pour comparer deux entrées du même contenu.
+        public string Provenance { get { return Source + "|" + Url + "|" + Dans + "|" + Sha256Archive + "|" + TailleArchive + "|" + Signataire; } }
     }
 
     sealed class ManifestePublication
@@ -163,6 +175,7 @@ namespace Hnh
         public string Base = "";             // « VODKA 0.6.3, hnh-vodka 5ebc7a0b »
         public string Precedente = "";
         public string LauncherMinimum = "";  // le launcher le plus ancien qui sait l'installer
+        public string LauncherVersion = "";  // (1.6.0, facultatif) la version du launcher de la publication
         public readonly List<FichierPublie> Fichiers = new List<FichierPublie>();
 
         public long TailleTotale { get { long t = 0; foreach (var f in Fichiers) t += f.Taille; return t; } }
@@ -174,6 +187,24 @@ namespace Hnh
         }
 
         static readonly Regex formeVersion = new Regex(@"^HNH-\d{4}\.\d{2}\.\d{2}\.\d{1,4}\z", RegexOptions.CultureInvariant);
+        static readonly Regex formeVersionLauncher = new Regex(@"^\d{1,4}\.\d{1,4}\.\d{1,6}\z", RegexOptions.CultureInvariant);
+
+        // (1.6.0) Les contenus d'une release GitHub : les nôtres seulement (« depot »), un par empreinte ; jamais les
+        // runtimes officiels (pris à leur source) ni les fichiers tirés du jeu (seulement du PC qui partage).
+        public List<FichierPublie> ContenusPourGitHub()
+        {
+            var vus = new HashSet<string>(StringComparer.Ordinal);
+            return Fichiers.Where(f => f.Source == SourcesOfficielles.Depot && vus.Add(f.Sha256)).ToList();
+        }
+
+        // Un champ texte facultatif : absent (null) ou une chaîne, rien d'autre.
+        static string Chaine(object e, string cle, string chemin)
+        {
+            object v = Json.Champ(e, cle);
+            if (v == null) return null;
+            if (!(v is string)) throw new FormatException("champ « " + cle + " » illisible pour « " + chemin + " »");
+            return (string)v;
+        }
 
         // « HNH-2026.12.12.1 », et rien d'autre (ni espace, ni texte autour).
         public static bool VersionLisible(string v) { return v != null && formeVersion.IsMatch(v); }
@@ -195,9 +226,12 @@ namespace Hnh
             m.Base = Json.Txt(o, "base", "");
             m.Precedente = Json.Txt(o, "precedente", "");
             m.LauncherMinimum = Json.Txt(o, "launcher_minimum", "");
+            m.LauncherVersion = Json.Txt(o, "launcher_version", "") ?? "";
+            if (m.LauncherVersion.Length > 0 && !formeVersionLauncher.IsMatch(m.LauncherVersion)) throw new FormatException("version du launcher illisible : « " + m.LauncherVersion + " »");
             List<object> fichiers = Json.Liste(o, "fichiers");
             if (fichiers == null || fichiers.Count == 0) throw new FormatException("le manifeste ne liste aucun fichier");
             var vus = new HashSet<string>(StringComparer.Ordinal);
+            var provenances = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (object e in fichiers)
             {
                 var f = new FichierPublie();
@@ -215,20 +249,66 @@ namespace Hnh
                 f.Classe = Json.Txt(e, "classe", "");
                 if (f.Classe != ClasseANous && f.Classe != ClasseRedistribuable) throw new FormatException("classe inconnue « " + f.Classe + " » pour « " + f.Chemin + " »");
                 if (!vus.Add(f.Cle)) throw new FormatException("fichier listé deux fois : « " + f.Chemin + " »");
+                LireSource(e, f);
+                string autre;
+                if (provenances.TryGetValue(f.Sha256, out autre) && autre != f.Provenance) throw new FormatException("un même contenu a deux provenances différentes (« " + f.Chemin + " »)");
+                provenances[f.Sha256] = f.Provenance;
                 m.Fichiers.Add(f);
             }
             return m;
+        }
+
+        // (1.6.0) Les champs facultatifs de provenance d'une entrée, contrôlés : une source officielle seulement vers
+        // les origines connues (SourcesOfficielles), un signataire seulement parmi ceux connus, le launcher seulement
+        // du dépôt.
+        static void LireSource(object e, FichierPublie f)
+        {
+            string source = Chaine(e, "source", f.Chemin);
+            if (source != null && !SourcesOfficielles.SourceConnue(source)) throw new FormatException("source inconnue « " + source + " » pour « " + f.Chemin + " »");
+            f.Source = source ?? SourcesOfficielles.Depot;
+            string url = Chaine(e, "url", f.Chemin), dans = Chaine(e, "dans", f.Chemin), archive = Chaine(e, "sha256_archive", f.Chemin), signataire = Chaine(e, "signataire", f.Chemin);
+            object tailleArchive = Json.Champ(e, "taille_archive");
+            if (f.Source == SourcesOfficielles.Officiel)
+            {
+                string refus = SourcesOfficielles.Refus(f.Chemin, url, dans, archive, signataire);
+                if (refus != null) throw new FormatException("« " + f.Chemin + " » : " + refus);
+                f.Url = url;
+                f.Dans = dans;
+                f.Sha256Archive = archive;
+                if (tailleArchive != null)
+                {
+                    if (dans == null || !(tailleArchive is long) || (long)tailleArchive <= 0 || (long)tailleArchive > SourcesOfficielles.TailleArchiveMax) throw new FormatException("taille d'archive impossible pour « " + f.Chemin + " »");
+                    f.TailleArchive = (long)tailleArchive;
+                }
+            }
+            else if (url != null || dans != null || archive != null || tailleArchive != null)
+                throw new FormatException("« " + f.Chemin + " » : « url », « dans » et « sha256_archive » ne vont qu'avec une source officielle");
+            if (signataire != null && Array.IndexOf(SourcesOfficielles.Signataires, signataire) < 0) throw new FormatException("signataire inconnu « " + signataire + " » pour « " + f.Chemin + " »");
+            f.Signataire = signataire;
+            if (f.EstLauncher && f.Source != SourcesOfficielles.Depot) throw new FormatException("le launcher ne vient que de notre dépôt");
         }
 
         public string Ecrire()
         {
             var liste = new List<object>();
             foreach (FichierPublie f in Fichiers)
-                liste.Add(new JsonObjet().Avec("chemin", f.Chemin).Avec("taille", f.Taille).Avec("sha256", f.Sha256).Avec("classe", f.Classe));
+            {
+                var e = new JsonObjet().Avec("chemin", f.Chemin).Avec("taille", f.Taille).Avec("sha256", f.Sha256).Avec("classe", f.Classe);
+                // (1.6.0 : seulement quand ce n'est pas le défaut ; un manifeste sans runtime officiel ni fichier tiré du
+                // jeu reste écrit comme avant.)
+                if (f.Source != SourcesOfficielles.Depot) e.Avec("source", f.Source);
+                if (f.Url != null) e.Avec("url", f.Url);
+                if (f.Dans != null) e.Avec("dans", f.Dans);
+                if (f.Sha256Archive != null) e.Avec("sha256_archive", f.Sha256Archive);
+                if (f.TailleArchive > 0) e.Avec("taille_archive", f.TailleArchive);
+                if (f.Signataire != null) e.Avec("signataire", f.Signataire);
+                liste.Add(e);
+            }
             var o = new JsonObjet()
                 .Avec("format", (long)Format).Avec("produit", Produit).Avec("version", Version).Avec("date", Date).Avec("base", Base)
-                .Avec("precedente", Precedente).Avec("launcher_minimum", LauncherMinimum)
-                .Avec("nombre", (long)Fichiers.Count).Avec("taille_totale", TailleTotale).Avec("fichiers", liste);
+                .Avec("precedente", Precedente).Avec("launcher_minimum", LauncherMinimum);
+            if (LauncherVersion.Length > 0) o.Avec("launcher_version", LauncherVersion);
+            o.Avec("nombre", (long)Fichiers.Count).Avec("taille_totale", TailleTotale).Avec("fichiers", liste);
             return Json.Ecrire(o);
         }
     }
@@ -341,6 +421,10 @@ namespace Hnh
         // (Au lieu de Paquet) la liste des fichiers : chemin dans l'installation -> fichier sur ce PC.
         // Sert au pack HNH-Setup, qui prend ses fichiers à plusieurs endroits sans les recopier d'abord.
         public Dictionary<string, string> Fichiers;
+        // (1.6.0) Les fichiers tirés du jeu (chemins dans l'installation) : « source: partage », jamais sur GitHub.
+        public ICollection<string> CheminsDuPartage;
+        // (1.6.0) Ne pas marquer les runtimes connus « source: officiel » (ils viendraient tous de la release).
+        public bool SansSourcesOfficielles;
     }
 
     sealed class BilanPublication
@@ -442,8 +526,12 @@ namespace Hnh
                         b.Nouveaux++;
                         b.OctetsNouveaux += i.Length;
                     }
-                    m.Fichiers.Add(new FichierPublie { Chemin = c, Taille = i.Length, Sha256 = sha, Classe = Classement.ClasseParDefaut(c) });
+                    var fp = new FichierPublie { Chemin = c, Taille = i.Length, Sha256 = sha, Classe = Classement.ClasseParDefaut(c) };
+                    Annoter(fp, origine, o, b);
+                    if (fp.EstLauncher) m.LauncherVersion = Installation.VersionExe(origine);
+                    m.Fichiers.Add(fp);
                 }
+                if (b.Refus.Count > 0) throw new InvalidOperationException(b.Refus.Count + " fichier(s) refusé(s) : aucun manifeste n'est écrit");
 
                 // 3. Le manifeste (relu avant d'être posé), puis sa signature.
                 string texte = m.Ecrire();
@@ -466,6 +554,43 @@ namespace Hnh
             foreach (string r in b.Refus) Journal.Alerte("Publication, refusé : " + r);
             return b;
         }
+
+        // (1.6.0) D'où viendra ce contenu : un runtime connu (par son empreinte) à sa source officielle, un fichier tiré
+        // du jeu avec le jeu (disque ou archive ; décision I : aucun PC ne le donne), le reste de la release. Un runtime officiel ou du Visual C++ doit porter
+        // la signature Authenticode attendue, contrôlée ici sur le fichier de ce PC.
+        static void Annoter(FichierPublie f, string origine, OptionsPublication o, BilanPublication b)
+        {
+            FichierOfficiel off = o.SansSourcesOfficielles ? null : SourcesOfficielles.ParSha(f.Sha256);
+            bool partage = o.CheminsDuPartage != null && o.CheminsDuPartage.Any(x => string.Equals(Manifeste.CheminSur(x), f.Chemin, StringComparison.OrdinalIgnoreCase));
+            if (off != null && !f.EstLauncher)
+            {
+                f.Source = SourcesOfficielles.Officiel;
+                f.Url = off.Url;
+                f.Dans = off.Dans;
+                f.Sha256Archive = off.Sha256Archive;
+                f.TailleArchive = off.TailleArchive;
+                f.Signataire = off.Signataire;
+            }
+            else if (partage && !f.EstLauncher) f.Source = SourcesOfficielles.Partage;
+            else if (Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)))
+            {
+                if (Authenticode.Verifier(origine, SourcesOfficielles.Microsoft) == null) f.Signataire = SourcesOfficielles.Microsoft;
+                else Journal.Alerte("Publication : " + f.Chemin + " n'a pas de signature Microsoft valide ; il part sans signataire attendu.");
+            }
+            if (f.Signataire != null && f.Source == SourcesOfficielles.Officiel)
+            {
+                string refus = Authenticode.Verifier(origine, f.Signataire);
+                if (refus != null) b.Refus.Add(f.Chemin + " : " + refus);
+            }
+            // (Revue de la 1.6.0, M2 : le dépôt est public) Un programme ou une bibliothèque qui n'est pas à nous ne part jamais
+            // sur GitHub sans bruit : hors du launcher et de vodka.exe, un .dll, .exe ou .sys « depot » (empreinte absente de
+            // SourcesOfficielles.Connus, ou Visual C++ hors de la racine de VODKA) est refusé, et aucun manifeste n'est écrit.
+            if (f.Source == SourcesOfficielles.Depot && !f.EstLauncher && ProgrammesDeTiers.Any(ext => f.Chemin.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(Path.GetFileName(f.Chemin), "vodka.exe", StringComparison.OrdinalIgnoreCase))
+                b.Refus.Add(f.Chemin + " : programme ou bibliothèque d'un tiers, d'empreinte inconnue : il partirait sur GitHub (dépôt public). Ajoute son empreinte et sa source officielle à SourcesOfficielles.Connus, ou retire-le du paquet.");
+        }
+
+        static readonly string[] ProgrammesDeTiers = { ".dll", ".exe", ".sys" };
 
         // Écrit un fichier sous un nom provisoire, vidé sur le disque, puis le met en place d'un seul geste.
         public static void EcrireAtomique(string fichier, byte[] octets)

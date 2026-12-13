@@ -84,7 +84,10 @@ namespace Hnh
             var pj = (StackPanel)jeu.Child;
             if (!p.Pret) pj.Children.Add(Ui.Puce("Mauvais", "Il manque : " + string.Join(", ", p.Manques) + "."));
             if (E.Vodka.Repli.Length > 0) pj.Children.Add(Ui.Puce("Alerte", E.Vodka.Repli));
-            if (E.DossierSource.Length > 0) pj.Children.Add(Ui.Puce(CouleurMaj(), "Mises à jour : " + PhraseMaj()));
+            // (1.6.0, H6 : la ligne « Mises à jour » d'après GitHub ; sinon celle de la 1.5.2, d'après la source.)
+            FrameworkElement ligneMaj = LigneMajAccueil();
+            if (ligneMaj != null) pj.Children.Add(ligneMaj);
+            else if (E.DossierSource.Length > 0) pj.Children.Add(Ui.Puce(CouleurMaj(), "Mises à jour : " + PhraseMaj()));
             bool pret = p.Pret && !E.Occupe && E.Charge;
             pj.Children.Add(Ui.RangeeCentree(
                 Ui.BoutonJouer("CONTINUER MA PARTIE", () => Agir(() => ContinuerPartie()), pret, haloJouer),
@@ -95,7 +98,7 @@ namespace Hnh
             page.Children.Add(jeu);
             if (E.Diag != null) page.Children.Add(CarteResumeDiagnostic());
             if (E.DernierePartie.Count > 0) page.Children.Add(CarteDernierePartie());
-            if (E.Maj != null)
+            if (E.Maj != null && !MajParGitHubIci)
                 page.Children.Add(Ui.Carte(
                     Ui.Section("Le launcher"),
                     Ui.Puce(E.Maj.Disponible ? "Alerte" : "Bon", E.Maj.Phrase),

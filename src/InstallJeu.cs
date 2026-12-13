@@ -359,18 +359,18 @@ namespace Hnh
             if (c.StartsWith("\\\\", StringComparison.Ordinal) || c.StartsWith("//", StringComparison.Ordinal))
             {
                 bool local = c.Length >= 6 && (c.StartsWith("\\\\?\\", StringComparison.Ordinal)) && char.IsLetter(c[4]) && c[5] == ':';
-                if (!local) return "« " + c + " » est un dossier partagé du réseau : le jeu ne passe que par le launcher (« Depuis le PC qui partage »), jamais par un dossier partagé.";
+                if (!local) return "« " + c + " » est un dossier partagé du réseau : " + (EntrePc.Permis ? "le jeu ne passe que par le launcher (« Depuis le PC qui partage »), jamais par un dossier partagé." : "le jeu ne vient jamais d'un autre PC.");
                 c = c.Substring(4);
             }
             if (c.Length < 3 || !char.IsLetter(c[0]) || c[1] != ':' || (c[2] != '\\' && c[2] != '/')) return "« " + c + " » n'est pas un chemin complet sur un disque de ce PC (par exemple E:\\GTA6).";
             uint type;
             try { type = Natif.GetDriveType(c.Substring(0, 3)); } catch { type = DRIVE_UNKNOWN; }
-            if (type == DRIVE_REMOTE) return "Le lecteur " + c.Substring(0, 2) + " est un lecteur du réseau : le jeu ne passe que par le launcher (« Depuis le PC qui partage »), jamais par un lecteur du réseau.";
+            if (type == DRIVE_REMOTE) return "Le lecteur " + c.Substring(0, 2) + " est un lecteur du réseau : " + (EntrePc.Permis ? "le jeu ne passe que par le launcher (« Depuis le PC qui partage »), jamais par un lecteur du réseau." : "le jeu ne vient jamais d'un autre PC.");
             if (type == DRIVE_NO_ROOT_DIR) return "Le lecteur " + c.Substring(0, 2) + " n'existe pas sur ce PC (disque débranché ?).";
             return null;
         }
 
-        public const string ConseilReseau = "Choisis « Depuis le PC qui partage », ou un disque branché sur ce PC.";
+        public static string ConseilReseau { get { return EntrePc.Permis ? "Choisis « Depuis le PC qui partage », ou un disque branché sur ce PC." : "Choisis un disque branché sur ce PC, une archive ou un dossier de ce PC."; } }
         public const string ConseilMaison = "Vérifie : le PC qui partage est allumé ; « HNH Launcher » y est ouvert, avec le partage en marche ; à la maison, ce PC est sur la même box ; à distance, Radmin VPN est connecté des deux côtés, au même réseau Radmin (et, sur le PC qui partage, « Partager aussi avec mes PC hors de la maison, par Radmin VPN » coché) ; le code est le bon. Puis clique « Réessayer » : ce qui est copié est gardé.";
 
         // Un fichier qui n'est pas vraiment sur ce PC (OneDrive et ses semblables) : le lire le ferait
@@ -549,6 +549,7 @@ namespace Hnh
         // le réseau et contrôlé par son empreinte. Rien n'est écrit.
         static SourceJeu ExaminerReseau(string adresse, string code, string ipConnue, Suivi suivi, CancellationToken arret)
         {
+            if (!EntrePc.Permis) throw new InstallRefusee("Le jeu ne vient plus d'un autre PC.", EntrePc.Phrase);
             string hote;
             int port;
             if (!AdresseReseau.Lire(adresse, out hote, out port)) throw new InstallRefusee("« " + adresse + " » n'est pas l'adresse d'un PC de la maison.", ConseilMaison);

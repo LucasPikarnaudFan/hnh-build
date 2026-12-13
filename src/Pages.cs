@@ -46,7 +46,8 @@ namespace Hnh
                     Ui.Section("HNH build n'est pas encore installé sur ce PC"),
                     Ui.Txt(E.DepuisLaSource && E.M != null
                         ? "Ce launcher a été lancé depuis une source d'installation (" + E.DossierSource + "). L'installation se fait en quelques étapes : contrôle du PC, choix du dossier, copie, vérification, préparation des shaders."
-                        : "Pour installer, il faut une source d'installation : un autre de tes PC où HNH build est installé et qui partage ses mises à jour sur le réseau de la maison, ou un dossier partagé sur ton réseau, préparé depuis un tel PC."),
+                        : EntrePc.Permis ? "Pour installer, il faut une source d'installation : un autre de tes PC où HNH build est installé et qui partage ses mises à jour sur le réseau de la maison, ou un dossier partagé sur ton réseau, préparé depuis un tel PC."
+                        : "Pour installer : le jeu depuis un disque, une archive ou un dossier de ce PC (carte « Installer le jeu » ci-dessus)."),
                     Ui.Rangee(
                         E.M != null ? Ui.Bouton("Installer sur ce PC…", () => Agir(() => CommencerAssistant()), "Principal", !E.Occupe) : null,
                         Ui.Bouton("Choisir une source…", () => Aller(1))).Marge(0, 12, 0, 0)));
@@ -59,11 +60,11 @@ namespace Hnh
                 Ui.Section("Le jeu"),
                 Ui.Champ("Dossier", E.Racine),
                 Ui.Champ("Outil", version.Length > 0 ? version : "version inconnue"),
-                Ui.Puce(CouleurMaj(), "Mises à jour : " + PhraseMaj()),
+                LigneMajAccueil() ?? Ui.Puce(CouleurMaj(), "Mises à jour : " + PhraseMaj()),
                 E.Partage != null ? Ui.Puce("Bon", "Ce PC partage ses mises à jour avec tes autres PC (le code est dans « Installation et mises à jour »).") : null);
             var boutons = Ui.RangeeCentree(
                 Ui.BoutonJouer("JOUER", () => Agir(() => Jouer()), !E.Occupe && E.Charge, haloJouer),
-                E.Comp != null && E.Comp.NombreACopier > 0 ? Ui.Bouton("Mettre à jour (" + Texte.Taille(E.Comp.OctetsACopier) + ")", () => Agir(() => AppliquerMaj()), null, !E.Occupe) : null,
+                !MajParGitHubIci && E.Comp != null && E.Comp.NombreACopier > 0 ? Ui.Bouton("Mettre à jour (" + Texte.Taille(E.Comp.OctetsACopier) + ")", () => Agir(() => AppliquerMaj()), null, !E.Occupe) : null,
                 Ui.Bouton("Réglages de lancement", () => Aller(4)));
             ((StackPanel)jeu.Child).Children.Add(boutons.Marge(0, 14, 0, 4));
             // (Le secours choisi alors que notre build VODKA est là : le dire, et où revenir.)
@@ -78,7 +79,8 @@ namespace Hnh
                     Ui.Section(E.Plantage.PlantageAncien ? "Dernier plantage" : "Dernière partie"),
                     Ui.Puce("Alerte", E.Plantage.Explications[0].TitreDate),
                     Ui.Bouton("Voir l'explication et les corrections", () => Aller(3))));
-            if (E.Maj != null)
+            // (1.6.0, H6 : le launcher arrive avec le build, par GitHub ; plus par la source. PagesBuildGitHub.cs.)
+            if (E.Maj != null && !MajParGitHubIci)
                 p.Children.Add(Ui.Carte(
                     Ui.Section("Le launcher"),
                     Ui.Puce(E.Maj.Disponible ? "Alerte" : "Bon", E.Maj.Phrase),
@@ -105,13 +107,17 @@ namespace Hnh
         FrameworkElement PageInstallation()
         {
             var p = Ui.Pile(Ui.Titre("Installation et mises à jour"));
+            // (1.6.0, H6 : la carte de mise à jour par GitHub en premier ; PagesBuildGitHub.cs.)
+            FrameworkElement build = ZoneBuildInstallation();
+            if (build != null) p.Children.Add(build);
             foreach (FrameworkElement x in CartesInstallation()) p.Children.Add(x);
 
             bool reseau = AdresseReseau.Est(E.DossierSource);
             champSource = new TextBox { Text = reseau ? "" : E.DossierSource };
             var source = Ui.Carte(
                 Ui.Section("Source d'installation"),
-                Ui.Note("La source, c'est là où ce PC prend ses fichiers : un autre de tes PC qui partage ses mises à jour sur le réseau de la maison (carte suivante), ou un dossier partagé sur ton réseau (\\\\pc\\partage\\dossier). Le launcher ne télécharge rien sur Internet."),
+                Ui.Note(EntrePc.Permis ? "La source, c'est là où ce PC prend ses fichiers : un autre de tes PC qui partage ses mises à jour sur le réseau de la maison (carte suivante), ou un dossier partagé sur ton réseau (\\\\pc\\partage\\dossier). Le launcher ne télécharge rien sur Internet."
+                    : "La source, c'est un dossier de ce PC (un disque, une clé) qui contient une source d'installation (fichier hnh-source.json). Ce launcher ne prend rien sur un autre PC."),
                 reseau ? Ui.Champ("Source actuelle", AdresseReseau.Nom(E.DossierSource) + " (un PC du réseau de la maison)") : null,
                 Ui.Saisie(champSource,
                     Ui.Bouton("Parcourir…", () => { string d = ChoixDossier.Demander(Fenetre, "Choisir le dossier de la source d'installation", champSource.Text); if (d != null) { champSource.Text = d; Agir(() => ChangerSource(d)); } }, null, !E.Occupe),
@@ -134,7 +140,7 @@ namespace Hnh
                 ps.Children.Add(Ui.Puce(E.SourceJoignable ? "Bon" : "Doux", (E.SourceJoignable ? "Source prête : outil " : "Dernière liste connue : outil ") + (E.M.VersionOutil.Length > 0 ? E.M.VersionOutil : "(version inconnue)") + ", jeu « " + E.M.VersionJeu + " », "
                     + Texte.Nombre(E.M.Fichiers.Count) + " fichiers, " + Texte.Taille(E.M.TailleTotale) + (E.M.AUnLauncher ? ", launcher " + E.M.LauncherVersion : "") + (reseau ? ". Liste faite le " : ". Préparée le ") + Texte.DateLisible(E.M.Date) + "."));
             p.Children.Add(source);
-            p.Children.Add(CarteAutrePc(reseau));
+            if (EntrePc.Permis) p.Children.Add(CarteAutrePc(reseau));
 
             champInstallation = new TextBox { Text = E.Racine };
             var inst = Ui.Carte(
@@ -148,8 +154,10 @@ namespace Hnh
             {
                 string v = Installation.VersionOutil(E.Racine);
                 pi.Children.Add(Ui.Puce(E.InstallationPresente ? "Bon" : "Doux", E.InstallationPresente ? "HNH build est installé ici" + (v.Length > 0 ? " (outil " + v + ")." : ".") : "Rien n'est encore installé dans ce dossier."));
-                pi.Children.Add(Ui.Puce(CouleurMaj(), PhraseMaj()));
-                if (E.M != null && E.Comp != null)
+                bool parGitHub = MajParGitHubIci;
+                if (parGitHub) pi.Children.Add(Ui.Note("Ses mises à jour viennent de GitHub : carte « HNH build », en haut de cette page."));
+                else pi.Children.Add(Ui.Puce(CouleurMaj(), PhraseMaj()));
+                if (!parGitHub && E.M != null && E.Comp != null)
                 {
                     int? sens = Installation.ComparerVersionsOutil(E.M.VersionOutil, v);
                     bool retour = E.InstallationPresente && sens.HasValue && sens.Value < 0 && E.Comp.NombreACopier > 0;
@@ -168,11 +176,11 @@ namespace Hnh
                                 () => Agir(() => E.InstallationPresente ? AppliquerMaj() : CommencerAssistant()), "Principal", !E.Occupe)
                             : null).Marge(0, 6, 0, 0));
                 }
-                else if (E.M != null) pi.Children.Add(Ui.Bouton("Rechercher les mises à jour", () => Agir(() => RechercherMaj(true)), null, !E.Occupe));
+                else if (!parGitHub && E.M != null) pi.Children.Add(Ui.Bouton("Rechercher les mises à jour", () => Agir(() => RechercherMaj(true)), null, !E.Occupe));
             }
             p.Children.Add(inst);
 
-            if (E.Maj != null)
+            if (E.Maj != null && !MajParGitHubIci)
                 p.Children.Add(Ui.Carte(
                     Ui.Section("Le launcher"),
                     Ui.Champ("Version", Appli.VersionTexte + " (" + Chemins.Exe + ")"),
@@ -180,7 +188,7 @@ namespace Hnh
                     E.Maj.Disponible ? Ui.Bouton(E.Maj.DejaEchouee ? "Réessayer la mise à jour du launcher" : "Mettre à jour le launcher", () => Agir(() => MettreAJourLanceur(true)), null, !E.Occupe) : null,
                     Ui.Note("Le nouveau fichier est contrôlé (empreinte SHA-256) avant d'être mis en place ; l'ancien est gardé à côté et revient tout seul si le nouveau ne démarre pas.")));
 
-            if (E.InstallationPresente) p.Children.Add(CartePartage());
+            if (EntrePc.Permis && E.InstallationPresente) p.Children.Add(CartePartage());
 
             if (E.InstallationPresente && ProposerPreparerSource)
             {
@@ -285,7 +293,7 @@ namespace Hnh
                 bool parRadmin = s.Vpns.Contains(Reseaux.Radmin) && ipsRadmin.Count > 0;
                 pc.Children.Add(Ui.Puce("Bon", "Partage en marche : " + s.NomPc + (ips.Count > 0 ? " (" + string.Join(", ", ips) + ")" : "") + ", port " + s.Port + "."
                     + (parRadmin ? " Aussi par Radmin VPN : " + string.Join(", ", ipsRadmin) + "." : "")
-                    + (o != null ? " " + Texte.Nombre(o.M.Fichiers.Count) + " fichiers, " + Texte.Taille(o.M.TailleTotale) + ", outil " + o.M.VersionOutil + ", launcher " + o.M.LauncherVersion + "." : "")));
+                    + (o != null ? " " + Texte.Nombre(o.M.Fichiers.Count) + " fichiers, " + Texte.Taille(o.M.TailleTotale) + ", outil " + o.M.VersionOutil + (o.M.AUnLauncher ? ", launcher " + o.M.LauncherVersion : "") + "." : "")));
                 pc.Children.Add(Ui.Txt("Le code à taper sur l'autre PC :", 14, "Doux"));
                 TextBlock code = Ui.Etroit(CodePartage.Afficher(s.Code), 40, "Neon", true);
                 code.Margin = new Thickness(0, 2, 0, 10);

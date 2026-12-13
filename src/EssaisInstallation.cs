@@ -737,6 +737,25 @@ namespace Hnh
                     Verif("reprise avec le bon pack : le jeu n'est pas recopié, l'installation finit", f2.Reussi && f2.Copie.OctetsEcrits == 0 && f2.Copie.DejaLa == 7 && InstallUnClic.EnCours() == null, f2.Message);
                 }
 
+                // ---------- (Revue de la 1.5.3, B1) Sans pack HNH-Setup : le jeu, pas HNH build, et c'est dit ----------
+                Titre("Sans pack HNH-Setup, interrupteur fermé comme dans la 1.5.3 : le jeu est installé, pas HNH build, et la fin le dit");
+                if (InstallUnClic.PaquetAcote() != null) Ecrire("(un pack est à côté du programme d'essai : contrôle sauté)");
+                else
+                {
+                    bool permisB1 = EntrePc.PermisEssai;
+                    EntrePc.PermisEssai = false;
+                    try
+                    {
+                        string destP = Path.Combine(installs, "P");
+                        ResultatInstallation rB1 = Installer(new OptionsInstallation { Choisi = jeuEssai, Destination = destP, Bureau = bureau, MenuDemarrer = menu }, CancellationToken.None);
+                        string lignesB1 = string.Join(" | ", rB1.Lignes);
+                        Verif("sans pack : le jeu est installé, HNH build non ; l'étape 4 et la fin le disent, sans promettre de mise à jour",
+                            rB1.Reussi && !InstallUnClic.HnhBuildLa(destP) && rB1.Message.Contains("mais pas HNH build") && rB1.Message.Contains("pack HNH-Setup")
+                            && lignesB1.Contains("HNH build n'est pas installé") && !lignesB1.Contains("par la mise à jour"), rB1.Message);
+                    }
+                    finally { EntrePc.PermisEssai = permisB1; }
+                }
+
                 // ---------- Depuis le PC qui partage (son partage, ici sur la boucle locale) ----------
                 Titre("Depuis le PC qui partage : le partage du launcher (boucle locale), coupé puis repris ; une partie sur ce PC-là ; Radmin VPN, et un autre VPN");
                 var wifi = new CarteReseau { Nom = "Wi-Fi", Description = "Intel(R) Wi-Fi 6 AX201" };

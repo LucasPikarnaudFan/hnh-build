@@ -58,6 +58,18 @@ namespace Hnh
         public const string NomDossier = "HNH-Setup";
         public const string NomZip = "HNH-Setup.zip";
 
+        // (1.6.0, plan H2 et décision I) Ce qui vient avec le jeu (disque ou archive), jamais de GitHub ni par une mise à
+        // jour, et qu'aucun PC ne donne à un autre (« source: partage » dans le manifeste) : tout le dossier
+        // shader-replace (tiré du jeu ; le classement de VODKA 0.6.3 met ses 163 fichiers en « partage », et dans le
+        // doute un fichier y reste) et les 3 DLL du runtime Visual C++ posées à côté de vodka.exe (H2 : le runtime de
+        // Windows d'abord, sinon le lien officiel de Microsoft). publier.ps1 refuse une publication où l'un d'eux change.
+        public static List<string> CheminsDuPartage(IEnumerable<string> chemins, string racineVodka)
+        {
+            string sr = racineVodka + "shader-replace/";
+            return chemins.Where(c => c.StartsWith(sr, StringComparison.OrdinalIgnoreCase)
+                || InstallUnClic.RuntimeVodka.Any(n => string.Equals(c, racineVodka + n, StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+
         // Ce qui part du dossier VODKA de notre build. Tout le reste y reste.
         static readonly string[] fichiersVodka = { "vodka.exe", "launch-banc.ps1", "readme.md", "changelog.md", "license" };
         static readonly string[] dossiersVodka = { "shader-replace", "licenses", "d3d12", "dlss", "fsr", "xess", "streamline" };
@@ -224,10 +236,9 @@ namespace Hnh
                         + "VIctory, sous GPL-3.0 (VODKA\\LICENSE ; credits dans VODKA\\licenses).\r\n\r\n")
                     + "Runtimes de tiers, chacun avec son texte de licence : DirectX 12 Agility SDK (VODKA\\D3D12), NVIDIA DLSS (VODKA\\dlss),\r\n"
                     + "AMD FidelityFX (VODKA\\fsr), runtime Visual C++ (VODKA\\licenses\\VCRUNTIME-NOTICE.txt).\r\n\r\n"
-                    + "Usage strictement personnel, entre nos PC. Aucun fichier du jeu n'est dans ce pack. Le jeu ne vient jamais\r\n"
-                    + "d'un site, d'un serveur de stockage ni de GitHub : il vient du PC qui partage, par le launcher, chiffre, avec le\r\n"
-                    + "code. A la maison, il passe par le reseau de la maison ; ailleurs, par Radmin VPN, a travers la connexion Internet\r\n"
-                    + "des deux PC.\r\n", new UTF8Encoding(false));
+                    + "Usage strictement personnel. Aucun fichier du jeu n'est dans ce pack. Le jeu ne vient jamais d'un site, d'un\r\n"
+                    + "serveur de stockage ni de GitHub, ni d'un autre PC : chacun l'installe lui-meme, depuis un disque, une archive ou\r\n"
+                    + "un dossier de son PC.\r\n", new UTF8Encoding(false));
                 fichiers[InstallUnClic.PaquetVodka.Replace('\\', '/') + "/SOURCES.txt"] = sources;
 
                 // 3. La publication signée, dans le pack.
@@ -243,7 +254,8 @@ namespace Hnh
                 BilanPublication p = Publication.Preparer(new OptionsPublication
                 {
                     Fichiers = fichiers, Sortie = Path.Combine(paquet, o.Version), Version = o.Version, Precedente = o.Precedente ?? "",
-                    Base = notreBuild ? "VODKA 0.6.3, hnh-vodka" + (commit.Success ? " " + commit.Groups[1].Value : "") : "VODKA 0.6.3 (tel que publié)", Signer = o.Signer, DossierJeu = o.DossierJeu
+                    Base = notreBuild ? "VODKA 0.6.3, hnh-vodka" + (commit.Success ? " " + commit.Groups[1].Value : "") : "VODKA 0.6.3 (tel que publié)", Signer = o.Signer, DossierJeu = o.DossierJeu,
+                    CheminsDuPartage = CheminsDuPartage(fichiers.Keys, racineVodka)
                 }, arret);
                 b.Refus.AddRange(p.Refus);
                 if (!p.Reussi) throw new InvalidOperationException("publication refusée : " + p.Message);

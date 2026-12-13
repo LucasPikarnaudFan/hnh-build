@@ -13,10 +13,13 @@ dans ce qui va sur GitHub, sur les autres PC, ou s'affiche :
                                    contenus nommes par leur empreinte sont lus sous le nom que leur donne
                                    hnh-publication.json ; les programmes et bibliotheques de tiers ne sont pas lus
                                    (ils sont comptes) ;
-  --texte <fichier>                un texte (les notes de la release).
+  --texte <fichier>                un texte (les notes de la release) ;
+  --compte <nom>                   le nom du compte GitHub du depot (sinon : la ligne "depot :" de
+                                   outil\gh\connexion-faite.txt ; "" : aucun).
 
 Deux exceptions seulement :
-  - le nom du compte dans l'adresse du depot (github.com/<compte>/..., <compte>/hnh-build) ;
+  - le nom EXACT du compte, dans une adresse du depot (github.com/<compte>/..., <compte>/hnh-build) ; sans compte
+    connu, rien n'est ignore (revue de la 1.5.2, M1 : un autre mot a cette place est lu comme le reste) ;
   - le nom francais de l'edition Home de Windows : une seule ligne de src/Diagnostic.cs, et sa chaine dans le
     programme compile. Il ne designe personne.
 Code de sortie : 0 rien trouve ; 1 au moins un mot trouve ; 2 erreur d'usage ou de lecture.
@@ -24,8 +27,9 @@ Code de sortie : 0 rien trouve ; 1 au moins un mot trouve ; 2 erreur d'usage ou 
 import argparse, json, os, re, subprocess, sys
 
 MOTIF = re.compile(r'(?i)l[u]cas|fr[e\u00e8\u00e9]res?\b|famill[e]')
-# (Seul le nom du compte est ignore : le reste de l'adresse est lu comme le reste du texte.)
-ADRESSE = re.compile(r'(?i)(?<=github\.com/)[A-Za-z0-9-]+|\b[A-Za-z0-9-]+(?=/hnh-build\b)')
+# Le compte du depot : --compte, sinon la ligne "depot : <compte>/<nom>" de ce fichier (comme publier.ps1).
+CONNEXION = r'C:\GTA6-PC\outil\gh\connexion-faite.txt'
+FORME_COMPTE = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}')
 EDITION_FICHIER = 'src/Diagnostic.cs'
 EDITION_LIGNE = re.compile(r'\.Replace\(" Home", " Famill[e]"\)')
 # La meme chaine dans le programme : une entree du tas #US (longueur, UTF-16, octet de fin). (Le mot est ecrit
@@ -38,8 +42,33 @@ NOS_PROGRAMMES = {'hnh launcher.exe', 'hnh-setup.exe', 'hnh-maj.exe'}
 EXTRAITS_PAR_FICHIER = 3
 
 
+def compte_connu(x):
+    """Le nom du compte GitHub du depot, ou None (alors aucune adresse n'est ignoree)."""
+    if x.compte is not None:
+        return x.compte if FORME_COMPTE.fullmatch(x.compte) else None
+    try:
+        with open(CONNEXION, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                m = re.match(r'depot\s*:\s*([A-Za-z0-9][A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]+', l.strip())
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return None
+
+
+def motif_adresse(compte):
+    """Seul ce nom exact, dans une adresse du depot : apres github.com/, ou devant /hnh-build. Le reste de l'adresse
+    est lu comme le reste du texte."""
+    if not compte:
+        return None
+    c = re.escape(compte)
+    return re.compile(r'(?i)(?<=github\.com/)' + c + r'(?![A-Za-z0-9-])|(?<![A-Za-z0-9-])' + c + r'(?=/hnh-build\b)')
+
+
 class Controle:
-    def __init__(self):
+    def __init__(self, adresse=None):
+        self.adresse = adresse   # motif_adresse(compte), ou None
         self.trouves = {}        # ou -> [extraits]
         self.fichiers = 0
         self.octets = 0
@@ -48,10 +77,10 @@ class Controle:
         self.tiers = []
 
     def texte(self, ou, t, chemin=''):
-        n = len(ADRESSE.findall(t))
+        n = len(self.adresse.findall(t)) if self.adresse else 0
         if n:
             self.adresses += n
-            t = ADRESSE.sub(lambda m: ' ' * len(m.group(0)), t)
+            t = self.adresse.sub(lambda m: ' ' * len(m.group(0)), t)
         if chemin == EDITION_FICHIER:
             n = len(EDITION_LIGNE.findall(t))
             if n:
@@ -181,12 +210,17 @@ def main():
     ap.add_argument('--historique', action='store_true'); ap.add_argument('--readme')
     ap.add_argument('--exe', action='append', default=[]); ap.add_argument('--paquet', action='append', default=[])
     ap.add_argument('--texte', action='append', default=[])
+    ap.add_argument('--compte')
     x = ap.parse_args()
     if x.git and not (x.ref or x.travail) or (x.ref or x.travail or x.historique) and not x.git or (x.travail and x.historique):
         ap.print_usage(); return 2
     if not (x.git or x.exe or x.paquet or x.texte):
         ap.print_usage(); return 2
-    c = Controle()
+    if x.compte is not None and x.compte != '' and not FORME_COMPTE.fullmatch(x.compte):
+        print('ERREUR : nom de compte GitHub illisible')
+        return 2
+    compte = compte_connu(x)
+    c = Controle(motif_adresse(compte))
     lu = []
     try:
         if x.git:
@@ -211,9 +245,10 @@ def main():
     for ou in sorted(c.trouves):
         v = c.trouves[ou]
         print('TROUVE %s : %d fois ; %s' % (ou, len(v), ' | '.join(v[:EXTRAITS_PAR_FICHIER])))
-    print('lu : %s ; %d fichiers, %.1f Mo ; noms de compte dans une adresse GitHub ignores : %d ; edition de Windows ignoree : %d ; '
-          'fichiers de tiers non lus : %d' % (' ; '.join(lu), c.fichiers, c.octets / 1048576, c.adresses, c.edition,
-                                              len(c.tiers)))
+    print('lu : %s ; %d fichiers, %.1f Mo ; nom du compte dans une adresse GitHub ignore : %d (%s) ; edition de Windows '
+          'ignoree : %d ; fichiers de tiers non lus : %d' % (' ; '.join(lu), c.fichiers, c.octets / 1048576, c.adresses,
+                                                             'compte connu' if compte else 'aucun compte connu', c.edition,
+                                                             len(c.tiers)))
     if total:
         print('VERDICT : TROUVE (%d occurrences dans %d fichiers)' % (total, len(c.trouves)))
         return 1

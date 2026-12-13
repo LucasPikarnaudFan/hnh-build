@@ -528,6 +528,7 @@ namespace Hnh
                 }
 
                 EssaiPartage(d, origine, source);
+                EssaiSansAutrePc(d, origine, source);
             }
             catch (Exception x)
             {
@@ -541,6 +542,74 @@ namespace Hnh
             Ecrire("");
             Ecrire("RÉSULTAT : " + reussis + " contrôle(s) bon(s), " + echecs + " en échec, en " + chrono.Elapsed.TotalSeconds.ToString("0", Hnh.Texte.Inv) + " s.");
             return echecs;
+        }
+
+        // ---------- (1.5.3, décision I) Ce PC ne donne plus rien et ne prend plus rien sur un autre PC ----------
+        // L'interrupteur fermé comme dans le launcher (EntrePc.PermisEssai = false le temps de ces contrôles) : aucune
+        // source sur un autre PC, aucune recherche, aucun partage ne démarre (aucun port), aucun examen d'un PC qui partage.
+        static void EssaiSansAutrePc(string d, string origine, string source)
+        {
+            Titre("1.5.3 : ce PC ne donne plus rien, et ne prend plus rien sur un autre PC");
+            bool avant = EntrePc.PermisEssai;
+            System.Net.IPEndPoint[] ciblesAvant = Decouverte.CiblesEssai;
+            EntrePc.PermisEssai = false;
+            // (Revue de la 1.5.3, M6 : si une garde cassait, rien ne partirait en diffusion, seulement vers 127.0.0.1.)
+            Decouverte.CiblesEssai = new[] { new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, AdresseReseau.PortParDefaut) };
+            try
+            {
+                Verif("l'interrupteur est fermé dans ce launcher (EntrePc.Permis = false)", !EntrePc.Permis);
+                ISourceFichiers sr = Sources.Ouvrir(AdresseReseau.Ecrire("127.0.0.1", AdresseReseau.PortParDefaut), null);
+                ISourceFichiers su = Sources.Ouvrir(@"\\PC-ESSAI\partage\source", null);
+                ISourceFichiers sl = Sources.Ouvrir(source, null);
+                Verif("une source sur un autre PC (adresse du partage, dossier \\\\PC\\…) n'est plus ouverte ; un dossier de ce PC, si",
+                    sr == null && su == null && sl is SourceDossier && EntrePc.DUnAutrePc(@"\\PC-ESSAI\x") && !EntrePc.DUnAutrePc(source),
+                    "adresse : " + (sr == null ? "refusée" : "OUVERTE") + ", \\\\PC : " + (su == null ? "refusé" : "OUVERT") + ", dossier local : " + (sl is SourceDossier ? "ouvert" : "refusé"));
+                var chrono = Stopwatch.StartNew();
+                List<PcPartage> trouves = Decouverte.Chercher(AdresseReseau.PortParDefaut, 1500);
+                Verif("« Chercher les PC » : rien n'est envoyé, personne n'est cherché", trouves.Count == 0 && chrono.ElapsedMilliseconds < 500, chrono.ElapsedMilliseconds + " ms");
+                string refus = "";
+                int port = -1;
+                using (var s = new ServeurPartage(origine, CodePartage.Nouveau(), Protocole.Octets(16), System.Net.IPAddress.Loopback, 0))
+                {
+                    s.Construire(new Suivi(), CancellationToken.None);
+                    try { s.Demarrer(); } catch (InvalidOperationException x) { refus = x.Message; }
+                    port = s.Port;
+                }
+                Verif("le partage ne démarre pas, même appelé : aucun port en écoute", refus.Length > 0 && port <= 0, refus + " ; port " + port);
+                string examen;
+                try { InstallJeu.Examiner(AdresseReseau.Ecrire("127.0.0.1", AdresseReseau.PortParDefaut), CodePartage.Nouveau(), null, new Suivi(), CancellationToken.None); examen = "EXAMINÉ"; }
+                catch (InstallRefusee x) { examen = x.Message; }
+                Verif("l'installation du jeu depuis un autre PC est refusée avant tout envoi", examen == "Le jeu ne vient plus d'un autre PC.", examen);
+                var mL = new Manifeste { LauncherVersion = "99.0.0", LauncherSha256 = new string('a', 64), LauncherTaille = 1 };
+                var autrePc = new SourceReseau("127.0.0.1", AdresseReseau.PortParDefaut, CodePartage.Nouveau(), "");
+                MajProposee pL = MajLanceur.Chercher(mL, autrePc, null);
+                string refusL = MajLanceur.Lancer(autrePc, mL, null, "", null, CancellationToken.None);
+                Verif("le launcher ne se met plus à jour depuis un autre PC (ni proposé, ni lancé), sans rien envoyer", !pL.Disponible && refusL != null && refusL.Contains("autre PC"), pL.Phrase + " | " + refusL);
+                // (Une écoute d'essai sur 127.0.0.1, dans ce processus d'essai : si une connexion partait, elle y arriverait.)
+                var ecoute = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                ecoute.Start();
+                string connexion;
+                bool rienRecu;
+                try
+                {
+                    int portEcoute = ((System.Net.IPEndPoint)ecoute.LocalEndpoint).Port;
+                    try { new SourceReseau("127.0.0.1", portEcoute, CodePartage.Nouveau(), "127.0.0.1").LireManifeste(); connexion = "LU"; }
+                    catch (Exception x) { connexion = x.GetType().Name + " : " + x.Message; }
+                    rienRecu = !ecoute.Pending();
+                }
+                finally { ecoute.Stop(); }
+                Verif("aucune connexion vers un autre PC n'est même tentée (une écoute d'essai sur 127.0.0.1 ne reçoit rien)",
+                    rienRecu && connexion.StartsWith("IOException : ") && connexion.Contains(EntrePc.Phrase), connexion + (rienRecu ? " ; 0 connexion reçue" : " ; CONNEXION REÇUE"));
+                // (Revue de la 1.5.3, M2 : la ligne de commande aussi. Chemins vers 127.0.0.1, au cas où une garde casserait.)
+                string packReseau = InstallUnClic.PaquetValide(@"\\127.0.0.1\hnh-essai-absent\paquet");
+                BilanPreparation prep = Installation.PreparerSource(new OptionsPreparation { Installation = origine, Source = @"\\127.0.0.1\hnh-essai-absent\source" }, null, CancellationToken.None);
+                ResultatInstallation inst = InstallUnClic.Installer(new OptionsInstallation { Choisi = Path.Combine(d, "jeu-absent"), Destination = Path.Combine(d, "jamais-installe"), Paquet = @"\\127.0.0.1\hnh-essai-absent\paquet" }, null, new Suivi(), CancellationToken.None);
+                Verif("ligne de commande : ni pack ni source préparée sur un autre PC (--paquet, pack à côté de l'exe, --preparer-source)",
+                    packReseau == null && !prep.Reussi && prep.Message.StartsWith("Ce dossier est sur un autre PC") && !inst.Reussi && inst.Message.StartsWith("Ce dossier est sur un autre PC") && !Directory.Exists(Path.Combine(d, "jamais-installe")),
+                    "pack : " + (packReseau ?? "refusé") + " | préparer : " + prep.Message + " | installer : " + inst.Message);
+                Verif("les conseils de l'installation ne parlent plus du PC qui partage", !InstallUnClic.ApporteParHnh.Contains("PC qui partage") && !InstallUnClic.ApporteParHnh.Contains("HNH-Setup.zip"), InstallUnClic.ApporteParHnh);
+            }
+            finally { EntrePc.PermisEssai = avant; Decouverte.CiblesEssai = ciblesAvant; }
         }
 
         // ---------- Le partage des mises à jour par le réseau de la maison ----------

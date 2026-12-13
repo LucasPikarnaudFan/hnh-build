@@ -62,6 +62,12 @@ namespace Hnh
             e.ManifesteErreur = "";
             e.SourceRaison = "";
             e.SourceJoignable = false;
+            // (1.5.3, décision I : une source sur un autre PC, gardée d'avant, n'est plus lue ; les réglages ne changent pas.)
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(e.DossierSource))
+            {
+                Journal.Info("Source « " + e.DossierSource + " » : sur un autre PC ; plus lue depuis la 1.5.3 (ce launcher ne prend plus rien sur un autre PC).");
+                e.DossierSource = "";
+            }
             e.Source = Sources.Ouvrir(e.DossierSource, e.Reglages);
             if (e.Source == null) { e.Maj = null; return; }
             var reseau = e.Source as SourceReseau;

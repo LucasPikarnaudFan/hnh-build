@@ -182,6 +182,18 @@ namespace Hnh
         public const string Verrou = @"Local\HNH-Launcher-installation";
         public const string DossierPaquet = "paquet";
         public static readonly string PaquetVodka = Path.Combine("outil", "vodka");
+
+        // (Revue de la 1.5.3, B1.) HNH build est-il en place dans cette installation (outil\vodka\VODKA\vodka.exe) ?
+        public static bool HnhBuildLa(string dest)
+        {
+            try { return !string.IsNullOrEmpty(dest) && File.Exists(Path.Combine(dest, PaquetVodka, "VODKA", "vodka.exe")); }
+            catch { return false; }
+        }
+
+        // D'où vient HNH build quand il manque. 1.6.0 : rien d'un autre PC ; les mises à jour viennent de GitHub, mais le build
+        // sur un PC neuf seulement avec la 1.6.1 (interrupteur BuildPourPcNeuf, coupé).
+        // (Revue de la 1.6.0, M5 : plus aucun pack n'est fait depuis la décision I.)
+        public const string HnhBuildViendra = "Sur un PC neuf, ce launcher installe le jeu, mais pas encore HNH build : il viendra de la page GitHub du projet avec la 1.6.1 (un pack HNH-Setup déjà sur ce PC marche aussi).";
         // La taille de HNH build quand le pack n'est pas là pour la dire : estimation (la publication du
         // 12 déc. 2026 fait environ 240 Mo).
         public const long CoucheParDefaut = 512L * 1024 * 1024;
@@ -231,6 +243,8 @@ namespace Hnh
         {
             try
             {
+                // (1.5.3, décision I, revue M2 : jamais un pack sur un autre PC, même avec l'exe lancé depuis un partage.)
+                if (!EntrePc.Permis && !string.IsNullOrEmpty(dossier) && EntrePc.DUnAutrePc(dossier)) return null;
                 if (string.IsNullOrEmpty(dossier) || !Directory.Exists(dossier)) return null;
                 foreach (string d in Directory.GetDirectories(dossier))
                     if (ManifestePublication.VersionLisible(Path.GetFileName(d)) && File.Exists(Path.Combine(d, ManifestePublication.NomFichier))) return Chemins.Propre(dossier);
@@ -306,6 +320,8 @@ namespace Hnh
             {
                 // ---------- 1. Le jeu ----------
                 commencer(1);
+                // (1.5.3, décision I, revue M2 : un pack indiqué sur un autre PC n'est pas pris, même par la ligne de commande.)
+                if (o.Paquet != null && !EntrePc.Permis && EntrePc.DUnAutrePc(o.Paquet)) throw new InstallRefusee("Ce dossier est sur un autre PC : le pack HNH-Setup n'y est pas pris.", EntrePc.Phrase);
                 if (MajDepot.JeuEnCours()) throw new InstallRefusee("Le jeu tourne : l'installation attendra qu'il soit fermé.", "Ferme le jeu, puis clique « Réessayer ».");
                 // La carte graphique, avant de copier quoi que ce soit (pas pour une reprise : c'est déjà passé).
                 JournalInstallation repriseCarte = EnCours();
@@ -434,7 +450,8 @@ namespace Hnh
                 j.Enregistrer(true);
                 EffacerPointeur();
                 r.Reussi = true;
-                r.Message = "Prêt à jouer ! Le jeu et HNH build sont installés dans " + dest + ".";
+                r.Message = HnhBuildLa(dest) ? "Prêt à jouer ! Le jeu et HNH build sont installés dans " + dest + "."
+                    : "Le jeu est installé dans " + dest + ", mais pas HNH build : sans lui, le jeu ne se lance pas. " + HnhBuildViendra;
                 dire(9, r.Message);
             }
             catch (InstallRefusee e) { Echouer(r, j, e.Message, e.Conseil); }
@@ -549,6 +566,8 @@ namespace Hnh
             string vodka = Path.Combine(dest, PaquetVodka, "VODKA", "vodka.exe");
             ResultatMaj m = null;
             string depuis = "";
+            // (1.5.3, décision I : jamais rien d'un autre PC ; ExaminerReseau refuse déjà avant d'en arriver là.)
+            if (reseau != null && !EntrePc.Permis) throw new InstallRefusee("HNH build ne vient plus d'un autre PC.", EntrePc.Phrase);
             if (reseau != null)
             {
                 for (int coupures = 0; ; coupures++)
@@ -570,7 +589,9 @@ namespace Hnh
             {
                 if (paquet == null)
                 {
-                    phrases.Add(File.Exists(vodka) ? "HNH build est déjà là (pas de pack HNH-Setup à côté du launcher)" : "pas de pack HNH-Setup à côté du launcher : HNH build viendra par la mise à jour");
+                    phrases.Add(File.Exists(vodka) ? "HNH build est déjà là (pas de pack HNH-Setup à côté du launcher)"
+                        : EntrePc.Permis ? "pas de pack HNH-Setup à côté du launcher : HNH build viendra par la mise à jour"
+                        : "HNH build n'est pas installé. " + HnhBuildViendra.TrimEnd('.'));
                     return string.Join(" ; ", phrases) + ".";
                 }
                 m = MajDepot.MettreAJour(dest, new DepotDossier(paquet), false, suivi, arret);
@@ -587,12 +608,12 @@ namespace Hnh
                             "Clique « Réessayer » : le jeu déjà copié est gardé. Si ça recommence, préviens la personne du PC qui partage : la publication rangée sur ce PC-là est sans doute abîmée.");
                     // (m2, revue A : seul HNH Launcher.exe est publié sur GitHub, aucun HNH-Setup.zip ; le pack vient du PC principal.)
                     throw new InstallRefusee("HNH build ne s'est pas installé : " + m.Message,
-                        "Clique « Réessayer ». Si ça recommence, le pack HNH-Setup posé à côté du launcher est sans doute abîmé : installe plutôt depuis le PC qui partage (onglet « Téléchargement »).");
+                        "Clique « Réessayer ». Si ça recommence, le pack HNH-Setup posé à côté du launcher est sans doute abîmé : reprends-le" + (EntrePc.Permis ? ", ou installe plutôt depuis le PC qui partage (onglet « Téléchargement »)." : "."));
             }
             if (!File.Exists(vodka)) throw new InstallRefusee("La publication de HNH build (" + depuis + ") ne contient pas VODKA (outil\\vodka\\VODKA\\vodka.exe).",
                 depuis == "depuis le PC qui partage"
                     ? "Clique « Réessayer ». Si ça recommence, préviens la personne du PC qui partage : HNH build rangé sur ce PC-là est incomplet."
-                    : "Le pack HNH-Setup posé à côté du launcher est incomplet : installe plutôt depuis le PC qui partage (onglet « Téléchargement »).");
+                    : "Le pack HNH-Setup posé à côté du launcher est incomplet : reprends-le" + (EntrePc.Permis ? ", ou installe plutôt depuis le PC qui partage (onglet « Téléchargement »)." : "."));
             return string.Join(" ; ", phrases) + ".";
         }
 
@@ -605,7 +626,7 @@ namespace Hnh
 
         // (m2, revue A : HNH build apporte ces fichiers, depuis le PC qui partage ou depuis un pack ; aucun HNH-Setup.zip
         // n'est publié.)
-        internal const string ApporteParHnh = "HNH build l'apporte normalement à côté de vodka.exe ; clique « Réessayer » et, si ça recommence, préviens la personne du PC qui partage : HNH build rangé sur ce PC-là est incomplet";
+        internal static string ApporteParHnh { get { return "HNH build l'apporte normalement à côté de vodka.exe ; clique « Réessayer » et, si ça recommence, " + (EntrePc.Permis ? "préviens la personne du PC qui partage : HNH build rangé sur ce PC-là est incomplet" : "crée un rapport (onglet « Rapport ») et envoie-le à la personne qui s'occupe de HNH build : HNH build installé ici est sans doute incomplet"); } }
 
         public static List<string> Prerequis(string dest, out List<string> manques)
         {

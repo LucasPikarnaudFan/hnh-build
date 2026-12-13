@@ -1,6 +1,8 @@
 // HNH Launcher : le jeton GitHub de ce PC.
-// C'est le propriétaire du dépôt qui le crée sur GitHub (« fine-grained », ce seul dépôt, « Contents : Read-only ») et
-// qui le tape dans le launcher. Il est gardé chiffré pour ce compte Windows (DPAPI) dans
+// Deux formes seulement : un jeton « fine-grained » (github_pat_ : ce seul dépôt, « Contents : Read-only », créé sur
+// GitHub et tapé dans le launcher), ou (1.6.0) le jeton d'utilisateur de l'application GitHub du launcher (ghu_),
+// donné par la connexion par code (ConnexionGitHub), qui ne sert que si le dépôt ne se lit pas sans compte.
+// Il est gardé chiffré pour ce compte Windows (DPAPI) dans
 // %LOCALAPPDATA%\HNH-Launcher\jeton-github.dat : illisible depuis un autre compte ou un autre PC,
 // jamais écrit en clair, jamais noté dans le journal (seulement sa forme masquée), jamais mis dans
 // un rapport, une source ou une publication.
@@ -15,19 +17,22 @@ namespace Hnh
     {
         public const string NomFichier = "jeton-github.dat";
         public const string Prefixe = "github_pat_";
+        public const string PrefixeApplication = "ghu_";   // (1.6.0) jeton d'utilisateur d'une application GitHub
         static readonly byte[] Entropie = Encoding.ASCII.GetBytes("HNH-Launcher/github/1");
 
         public static string Fichier { get { return Path.Combine(Chemins.DonneesAppli, NomFichier); } }
         public static bool Present { get { return File.Exists(Fichier); } }
 
-        // null si le texte a la forme d'un jeton « fine-grained » ; sinon la raison (sans répéter le jeton).
+        // null si le texte a la forme d'un jeton « fine-grained » ou d'un jeton d'utilisateur de l'application du
+        // launcher (ghu_) ; sinon la raison (sans répéter le jeton). Les jetons « classiques » (ghp_), OAuth (gho_) et
+        // d'installation (ghs_) sont refusés : ils ouvrent plus que ce dépôt, ou ne viennent pas de la connexion par code.
         public static string Forme(string jeton)
         {
             if (string.IsNullOrWhiteSpace(jeton)) return "aucun jeton";
             string j = jeton.Trim();
             if (j.StartsWith("ghp_", StringComparison.Ordinal) || j.StartsWith("gho_", StringComparison.Ordinal) || j.StartsWith("ghs_", StringComparison.Ordinal))
                 return "c'est un jeton « classique » : il ouvre tous les dépôts du compte. Il faut un jeton « fine-grained » limité à ce dépôt, en lecture seule (il commence par " + Prefixe + ")";
-            if (!j.StartsWith(Prefixe, StringComparison.Ordinal)) return "ce n'est pas un jeton GitHub « fine-grained » (il commence par " + Prefixe + ")";
+            if (!j.StartsWith(Prefixe, StringComparison.Ordinal) && !j.StartsWith(PrefixeApplication, StringComparison.Ordinal)) return "ce n'est pas un jeton GitHub « fine-grained » (il commence par " + Prefixe + ")";
             if (j.Length < 40) return "trop court pour un jeton GitHub (une partie manque ?)";
             if (j.Length > 255) return "trop long pour un jeton GitHub";
             foreach (char c in j)
@@ -41,7 +46,8 @@ namespace Hnh
         {
             if (string.IsNullOrEmpty(jeton)) return "";
             string j = jeton.Trim();
-            return (j.StartsWith(Prefixe, StringComparison.Ordinal) ? Prefixe : "") + "…" + (j.Length > 24 ? j.Substring(j.Length - 4) : "");
+            string debut = j.StartsWith(Prefixe, StringComparison.Ordinal) ? Prefixe : (j.StartsWith(PrefixeApplication, StringComparison.Ordinal) ? PrefixeApplication : "");
+            return debut + "…" + (j.Length > 24 ? j.Substring(j.Length - 4) : "");
         }
 
         public static bool Enregistrer(string jeton, out string raison)

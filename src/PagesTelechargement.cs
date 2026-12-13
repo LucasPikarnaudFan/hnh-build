@@ -7,6 +7,8 @@
 //    réglages, raccourcis, « Prêt à jouer ».
 //  - Sur le PC qui a le jeu (le PC qui partage) : « Ce PC partage le jeu », avec le code. Le partage
 //    marche tant que le launcher est ouvert (il se relance à chaque ouverture), jamais pendant une partie.
+//  - Depuis la 1.5.3 (décision I, EntrePc) : seulement « Installer le jeu » (dossier, disque ou archive de ce PC)
+//    ou « Le jeu est installé sur ce PC » ; le partage et l'installation depuis un autre PC dorment ici.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,6 +36,17 @@ namespace Hnh
         FrameworkElement PageTelechargement()
         {
             var p = Ui.Pile(Ui.Titre("Téléchargement"));
+            // (1.6.0, H6 : la carte « HNH build » en haut, la mise à jour par GitHub ; PagesBuildGitHub.cs.)
+            FrameworkElement build = ZoneBuildTelechargement();
+            if (build != null) p.Children.Add(build);
+            // (1.5.3, décision I : ni partage ni autre PC ; le jeu depuis ce PC, le launcher par la page GitHub.)
+            if (!EntrePc.Permis)
+            {
+                // (Revue de la 1.5.3, B1 : le jeu installé sans HNH build, et ce launcher lancé depuis le pack : on peut
+                // refaire l'installation avec le pack, qui apporte HNH build.)
+                p.Children.Add(CePcALeJeu && !(LanceDepuisLePack && !InstallUnClic.HnhBuildLa(E.Racine)) ? CarteJeuSurCePc() : CarteInstallerJeu());
+                return p;
+            }
             if (CePcALeJeu)
             {
                 p.Children.Add(CartePartageJeu());
@@ -168,6 +181,16 @@ namespace Hnh
             telCode = "";
             telPcs = null;
             return InstallerLeJeu(adresse, code, ip, telDossier);
+        }
+
+        // (1.5.3) Le jeu est déjà sur ce PC : rien à télécharger.
+        FrameworkElement CarteJeuSurCePc()
+        {
+            return Ui.Carte(
+                Ui.Section("Le jeu est installé sur ce PC"),
+                Ui.Champ("Dossier", E.Racine),
+                Ui.Txt("Rien à télécharger : le jeu est là. Ce launcher ne donne rien à un autre PC et ne prend rien sur un autre PC."),
+                Ui.Note((MajParGitHubIci ? "Les nouvelles versions arrivent par la carte « HNH build » ci-dessus, depuis la page GitHub du projet (dépôt « hnh-build », page « Releases ») ; le jeu n'y est jamais." : "Une nouvelle version du launcher se prend sur la page GitHub du projet (dépôt « hnh-build », page « Releases ») ; le jeu n'y est jamais.") + " Sur un autre PC, le jeu s'installe depuis un disque, une archive ou un dossier de cet autre PC."));
         }
 
         // Sur le PC qui a le jeu : « Ce PC partage le jeu », avec le code (le partage de 1.4.0).

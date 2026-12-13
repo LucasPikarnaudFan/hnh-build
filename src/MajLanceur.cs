@@ -28,11 +28,21 @@ namespace Hnh
         public const string PrefixeDossier = "HNH-Launcher-maj-";
         public const string EnCours = "en cours";
 
+        // (Revue de la 1.6.0, M6) La mise en place de ce launcher (son SHA-256) a déjà échoué sur ce PC, et hnh-maj est revenu
+        // en arrière : la carte « HNH build » ne la repropose pas toute seule.
+        public static bool DejaEchouee(ReglagesAppli r, string sha256)
+        {
+            return r != null && !string.IsNullOrEmpty(sha256) && string.Equals(r.MajEchoueeSha, sha256, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrEmpty(r.MajEchoueeRaison) && r.MajEchoueeRaison != EnCours;
+        }
+
         // Y a-t-il dans la source un launcher plus récent que celui-ci ? (Seulement quand le
         // launcher tourne depuis une installation : celui de la source ne se remplace pas lui-même.)
         public static MajProposee Chercher(Manifeste m, ISourceFichiers source, ReglagesAppli r)
         {
             var p = new MajProposee();
+            // (1.5.3, décision I : jamais de launcher pris sur un autre PC ; EntrePc.)
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(source)) { p.Phrase = "Le launcher ne se met plus à jour depuis un autre PC : une nouvelle version se prend sur la page GitHub du projet."; return p; }
             if (m == null || !m.AUnLauncher) { p.Phrase = "La source ne contient pas de launcher."; return p; }
             p.Version = m.LauncherVersion;
             p.Sha = m.LauncherSha256;
@@ -69,6 +79,8 @@ namespace Hnh
         // lancé (le launcher doit alors se fermer tout de suite) ; sinon la raison du refus.
         public static string Lancer(ISourceFichiers source, Manifeste m, ReglagesAppli r, string argumentsRelance, Suivi suivi, CancellationToken arret)
         {
+            // (1.5.3, décision I : jamais de launcher pris sur un autre PC ; EntrePc.)
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(source)) return "le launcher ne se met plus à jour depuis un autre PC : une nouvelle version se prend sur la page GitHub du projet";
             string exe = Chemins.Exe;
             string nouveau = exe + ".nouveau";
             try
@@ -85,6 +97,51 @@ namespace Hnh
                 string version = Installation.VersionExe(nouveau);
                 if (version != m.LauncherVersion)
                     return Refus(nouveau, "le fichier de la source n'est pas le launcher annoncé (version lue : « " + version + " », annoncée : " + m.LauncherVersion + ")");
+                return Demarrer(exe, nouveau, version, m.LauncherSha256, r, argumentsRelance);
+            }
+            catch (Exception e)
+            {
+                Journal.Erreur("Mise à jour du launcher impossible", e);
+                return Refus(nouveau, e.Message);
+            }
+        }
+
+        // (1.6.0) La même chose depuis un fichier déjà téléchargé et contrôlé (maj-hnh\telechargement\<empreinte>, par
+        // TelechargementBuild) : copié à côté de l'exe, son empreinte et sa version relues, jamais plus ancien que
+        // celui-ci. null quand hnh-maj.exe est lancé (le launcher doit se fermer tout de suite) ; sinon la raison.
+        public static string LancerDepuisFichier(string fichier, string sha256, long taille, ReglagesAppli r, string argumentsRelance, CancellationToken arret)
+        {
+            string exe = Chemins.Exe;
+            string nouveau = exe + ".nouveau";
+            try
+            {
+                var i = new FileInfo(fichier);
+                if (!i.Exists || i.Length != taille) return "le nouveau launcher téléchargé manque ou n'a pas la taille attendue";
+                Journal.Info("Mise à jour du launcher depuis le build téléchargé : " + Appli.VersionTexte + " -> " + Installation.VersionExe(fichier));
+                string tmp = nouveau + ".tmp-hnh";
+                File.Copy(fichier, tmp, true);
+                using (var f = new FileStream(tmp, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) f.Flush(true);
+                Natif.Remplacer(tmp, nouveau);
+                string sha = Hachage.Fichier(nouveau, null, arret);
+                if (!string.Equals(sha, sha256, StringComparison.OrdinalIgnoreCase))
+                    return Refus(nouveau, "l'empreinte SHA-256 du fichier copié (" + sha.Substring(0, 12) + "…) n'est pas celle de la publication (" + sha256.Substring(0, 12) + "…)");
+                string version = Installation.VersionExe(nouveau);
+                if (version.Length == 0) return Refus(nouveau, "le fichier téléchargé n'est pas un launcher lisible");
+                if (Appli.Comparer(version, Appli.VersionTexte) < 0) return Refus(nouveau, "le launcher publié (" + version + ") est plus ancien que celui-ci (" + Appli.VersionTexte + ")");
+                return Demarrer(exe, nouveau, version, sha256.ToLowerInvariant(), r, argumentsRelance);
+            }
+            catch (Exception e)
+            {
+                Journal.Erreur("Mise à jour du launcher impossible", e);
+                return Refus(nouveau, e.Message);
+            }
+        }
+
+        // Pose hnh-maj.exe dans un dossier temporaire à lui et le lance : il fera l'échange une fois ce launcher fermé.
+        static string Demarrer(string exe, string nouveau, string version, string sha256, ReglagesAppli r, string argumentsRelance)
+        {
+            try
+            {
                 byte[] maj = Installation.Ressource(NomMaj);
                 if (maj == null) return Refus(nouveau, "ce launcher ne porte pas son programme de mise à jour");
                 string jeton = Jeton();
@@ -94,8 +151,8 @@ namespace Hnh
                 File.WriteAllBytes(exeMaj, maj);
                 if (r != null)
                 {
-                    r.MajEchoueeVersion = m.LauncherVersion;
-                    r.MajEchoueeSha = m.LauncherSha256;
+                    r.MajEchoueeVersion = version;
+                    r.MajEchoueeSha = sha256;
                     r.MajEchoueeRaison = EnCours;
                     r.Enregistrer();
                 }
@@ -103,7 +160,7 @@ namespace Hnh
                 a.Append("--pid ").Append(Process.GetCurrentProcess().Id);
                 a.Append(" --exe \"").Append(exe).Append('"');
                 a.Append(" --nouveau \"").Append(nouveau).Append('"');
-                a.Append(" --sha256 ").Append(m.LauncherSha256);
+                a.Append(" --sha256 ").Append(sha256);
                 a.Append(" --jeton ").Append(jeton);
                 a.Append(" --dossier \"").Append(dossier).Append('"');
                 a.Append(" --journal \"").Append(Journal.Dossier ?? Chemins.DonneesAppli).Append('"');

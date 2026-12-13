@@ -121,6 +121,15 @@ launcher, sinon la dernière installation connue.
 
 ## Un PC qui partage (protocole `HNH-PARTAGE`, version 2)
 
+**Depuis la 1.5.3 (décision I, 13 déc. 2026) : plus rien d'un PC à l'autre.** Le launcher ne partage plus
+rien et ne prend plus rien sur un autre PC : le partage ne démarre jamais (aucun port en écoute, même avec
+`"partage_auto": true` dans `reglages.json`), ni recherche des PC, ni code, ni Radmin VPN, ni source sur un
+autre PC (adresse `hnh://…`, dossier `\\PC\…`, lecteur réseau : ignorée, les réglages gardés tels quels). Le jeu
+s'installe depuis un disque, une archive ou un dossier de ce PC ; une nouvelle version du launcher se prend sur
+la page GitHub du projet. Le protocole ci-dessous dort dans le code, jamais appelé par le launcher
+(interrupteur `EntrePc.Permis`, `src\EntrePc.cs` ; retour arrière : `PermisNormal = true`) ; seuls ses essais
+le font tourner, en boucle locale.
+
 **Liste positive (1.5.0, revue 37 point 3.4).** Le PC qui partage ne sert que **les fichiers du
 jeu** (`jeu\**` de son installation, lu, jamais modifié ; ni copie `.partiel`, ni sauvegarde), au
 format d'une source préparée, sans rien copier : il fait la liste à la demande, avec les
@@ -355,11 +364,11 @@ n'est pas un seuil (l'outil ne démarre pas sans AVX2, le launcher le vérifie t
 État au 4 décembre 2026 : `avx2` et `mesh_shaders` sont vérifiés (mesurés sur le PC
 principal) ; tout le reste est provisoire tant que le PC de test n° 2 n'a pas tourné.
 
-## Publication par le dépôt GitHub (`hnh-publication`, format 1) — en préparation
+## Publication par le dépôt GitHub (`hnh-publication`, format 1)
 
-Branche `equipe/launcher/github-maj`. Le code existe et passe ses essais sans réseau ; rien ne
-l'appelle encore (interrupteur fermé : aucune clé de publication compilée, aucun dépôt, aucun
-jeton). Le plan complet : `PLAN-GITHUB-INSTALLATION.md`.
+1.6.0 (branche `equipe/launcher/1.6.0-github`, plan `journal\atelier\plan-launcher-1.6.0.md`) : le
+bouton « Télécharger le build » (`TelechargementBuild`) lit la dernière publication du dépôt
+du build. Avant la 1.6.0, le code existait sans être appelé (plan `PLAN-GITHUB-INSTALLATION.md`).
 
 Une publication est une release du dépôt (ou, pour les essais, un dossier rangé pareil).
 Elle porte trois sortes de fichiers :
@@ -385,6 +394,60 @@ Elle porte trois sortes de fichiers :
 - un fichier par contenu, nommé par son empreinte SHA-256 (minuscules, sans extension) : un
   contenu présent sous plusieurs chemins n'est publié et téléchargé qu'une fois.
 
+**Champs ajoutés en 1.6.0** (facultatifs ; un launcher 1.5.x les ignore, un manifeste sans
+runtime officiel ni fichier tiré du jeu s'écrit comme avant) :
+
+| Champ | Où | Sens |
+|---|---|---|
+| `launcher_version` | manifeste | la version (trois nombres) du launcher publié |
+| `source` | fichier | `depot` (par défaut) : nos contenus, dans la release ; `officiel` : un runtime de tiers, pris à sa source officielle ; `partage` : un fichier tiré du jeu (rendu traduit ; aussi le runtime Visual C++ posé à côté de vodka.exe), **jamais en ligne** : il vient avec le jeu (disque ou archive), et une mise à jour ne le demande jamais |
+| `url` | fichier `officiel` | l'adresse https du fichier (ou de son archive) : seulement sous `https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/`, `https://github.com/NVIDIA/DLSS/` ou `https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/` (`SourcesOfficielles.Origines`), sans paramètres |
+| `dans` | fichier `officiel` | l'entrée de l'archive (`.nupkg`) à en sortir ; jamais `..`, ni absolue |
+| `sha256_archive` | fichier `officiel` avec `dans` | l'empreinte de l'archive entière (vérifiée avant d'en sortir quoi que ce soit) |
+| `taille_archive` | fichier `officiel` avec `dans` | sa taille, si elle est connue (sinon la somme des entrées sert d'estimation, et l'archive est bornée à 1 Gio) |
+| `signataire` | fichier | le nom (CN) du certificat Authenticode attendu : `Microsoft Corporation`, `NVIDIA Corporation` ou `Advanced Micro Devices` ; obligatoire pour un programme ou une DLL `officiel` |
+
+Un manifeste est aussi refusé en entier si une source est inconnue, si `url`, `dans` ou
+`sha256_archive` vont avec autre chose que `officiel`, si une adresse sort des origines, si un
+signataire est inconnu, si le launcher ne vient pas de `depot`, ou si un même contenu a deux
+provenances. La release ne porte que les contenus `depot` (`ContenusPourGitHub`), le manifeste
+et sa signature, `HNH.Launcher.exe` et l'archive des sources : ni le jeu, ni un fichier tiré du
+jeu, ni un runtime de tiers. Les fichiers officiels connus (Agility SDK 1.620.2, DLSS 310.9.16,
+FidelityFX SDK 2.4.0 : adresses, empreintes, tailles, signataires) sont dans
+`SourcesOfficielles.Connus` ; `Publication.Preparer` les reconnaît par leur empreinte et les
+marque `officiel` (refusés si leur Authenticode n'est pas bon), et marque `partage` les
+chemins de `OptionsPublication.CheminsDuPartage`.
+
+**Lecture par le launcher 1.6.0** (`DepotGitHub`, aucune écriture sur GitHub) :
+1. sans compte : `https://github.com/<dépôt>/releases/latest/download/hnh-publication.json`
+   (l'étiquette de la release est lue dans la redirection), puis
+   `releases/download/<étiquette>/<nom>` pour la signature et les contenus ; aucune demande à
+   l'API ;
+2. si GitHub répond 404 (dépôt qui ne se lit pas sans compte) : avec le jeton de ce PC, par
+   l'API (`/repos/<dépôt>/releases/latest`, puis `/releases/assets/<id>` en
+   `application/octet-stream`) ; sans jeton, la connexion par code d'une application GitHub
+   (`ConnexionGitHub` ; le launcher ne porte que son Client ID, aucun secret, et rien tant
+   qu'il est vide) ;
+3. GitHub muet, injoignable ou qui limite les demandes : 5 s au plus au démarrage, puis la
+   version installée se lance ; nouvel essai au démarrage suivant.
+
+**Décisions H et I (13 déc. 2026).** Le build (tout sauf le jeu) ne se met à jour que par GitHub,
+et les runtimes de tiers viennent de leur source officielle : un launcher 1.6.0 ne demande jamais
+`PUBLICATION` ni `CONTENU` à un autre PC, même en secours, et aucun PC ne donne plus rien à un autre
+(décision I). Un PC en 1.5.x passe à 1.6.0 par le lien `releases/latest/download/HNH.Launcher.exe`.
+Les fichiers tirés du jeu viennent avec le jeu (disque ou archive) ; s'ils manquent, le launcher le
+dit : « Des fichiers tirés du jeu manquent : ils viennent avec le jeu (disque ou archive). »
+
+Les redirections sont suivies à la main (5 au plus), en https seulement, vers `github.com`,
+`*.githubusercontent.com` ou `api.nuget.org` ; le jeton ne part qu'à l'API de GitHub, et
+seulement au premier saut. 401 : le jeton de ce PC est effacé. 403 ou 429 avec la limite
+atteinte : nouvel essai à l'heure dite, jamais en boucle. Les contenus viennent 4 à la fois,
+reprennent à l'octet près (`Range`) dans `maj-hnh\telechargement\<sha>.partiel`, et ne
+prennent leur nom qu'après le contrôle de l'empreinte puis, s'il y a un `signataire`,
+d'Authenticode (WinVerifyTrust, puis le CN). Un contenu abîmé est retéléchargé seul, 3 fois au
+plus ; une signature fausse arrête tout avant le moindre contenu. Pendant une partie, tout
+s'arrête (morceaux gardés) et reprend à la fin.
+
 Le launcher ne croit une publication que si la signature vient d'une des clés publiques
 compilées dans l'application (`ressources\cles-publication.txt` : `<nom> <blob base64>` par
 ligne ; `compiler.ps1` refuse tout ce qui n'est pas une clé publique). Un manifeste est refusé
@@ -406,9 +469,12 @@ effacés). `maj-hnh\` est propre au PC : jamais dans une source ni dans une publ
 
 Le launcher se remplace toujours par son propre programme de mise à jour (`hnh-maj.exe`,
 confirmation et retour arrière) : la publication le télécharge et le vérifie, sans le poser.
+(1.6.0 : quand le launcher de l'installation n'est pas celui qui tourne, il y est posé d'un
+seul geste après contrôle ; sinon `MajLanceur.LancerDepuisFichier` passe par `hnh-maj.exe`.)
 Le jeton GitHub de chaque PC : `%LOCALAPPDATA%\HNH-Launcher\jeton-github.dat`, chiffré par
 DPAPI pour le compte Windows (entropie `HNH-Launcher/github/1`), jeton « fine-grained »
-(`github_pat_…`) seulement, jamais noté en clair. En 1.5.1, il n'est plus demandé (interrupteur
+(`github_pat_…`) ou, depuis 1.6.0, jeton d'application obtenu par la connexion par code
+(`ghu_…`) ; jamais noté en clair ; les jetons classiques (`ghp_`, `gho_`, `ghs_`) sont refusés. En 1.5.1, il n'est plus demandé (interrupteur
 `DemanderJetonGitHub` fermé, `PagesUnClic.cs` ; revue A, M2) : rien ne s'en sert tant que les
 mises à jour par GitHub ne sont pas faites (revue A, M1). `JetonGitHub` et ses essais restent.
 

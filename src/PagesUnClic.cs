@@ -5,6 +5,8 @@
 // et à la fin « Prêt à jouer » avec « Jouer », « Coop » et la façon de prendre une nouvelle version (1.5.1 : le
 // jeton GitHub de chaque PC n'est plus demandé, rien ne s'en sert encore ; revue A du 12 déc. 2026, M2).
 // Lancé depuis le pack HNH-Setup (un dossier « paquet » à côté de l'exe), le launcher ouvre cette carte.
+// 1.6.0 (plan 1.6.0, H6 ; interrupteur MajParGitHub) : une nouvelle version arrive par GitHub, cherchée à chaque
+// ouverture du launcher, installée par « Mettre à jour le build » ; les sept gestes à la main restent, mot pour mot.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -79,6 +81,10 @@ namespace Hnh
         // côté de lui), les réglages (%LOCALAPPDATA%\HNH-Launcher) et la sauvegarde ; les raccourcis visent
         // <dossier>\HNH Launcher.exe (InstallUnClic.Raccourcis).
         internal const string PhraseNouvelleVersion = "Pour une nouvelle version, reprends HNH Launcher.exe sur la même page GitHub. La mise à jour automatique viendra plus tard.";
+        // (1.6.0 : la mise à jour par le launcher lui-même, depuis GitHub ; les sept gestes restent pour le cas où.)
+        internal const string PhraseNouvelleVersionBuild = "Les nouvelles versions arrivent par GitHub : le launcher les cherche à chaque ouverture, puis « Mettre à jour le build » les installe en un clic. Seul ce qui a changé se télécharge, le launcher compris ; le jeu et les réglages de ce PC ne sont pas touchés.";
+        // (1.6.0, sur un PC où le build n'est pas encore installé : un nouveau launcher se prend à la main.)
+        internal const string PhraseNouvelleVersionSansBuild = "Pour un nouveau launcher, reprends HNH.Launcher.exe sur la même page GitHub. Une fois HNH build installé, les nouvelles versions arrivent par GitHub, avec « Mettre à jour le build ».";
         // (P2, revue 68 : sept gestes qu'un enfant peut suivre, les mêmes mot pour mot dans LISEZMOI.html,
         // ressources\notes-release.md et outil\gh\README-depot.md ; essai-publier.ps1 le vérifie. F2 ne
         // sélectionne que le nom, extensions cachées ou non : « HNH Launcher » puis Entrée donne
@@ -104,7 +110,14 @@ namespace Hnh
         FrameworkElement CarteNouvelleVersion()
         {
             bool installe = E.InstallationPresente && E.Racine.Length > 0;
-            var contenu = new List<UIElement> { Ui.Section("Nouvelle version du launcher"), Ui.Txt(PhraseNouvelleVersion) };
+            var contenu = new List<UIElement> { Ui.Section("Nouvelle version du launcher") };
+            // (1.6.0 : la carte « HNH build », en haut de cette page, fait la mise à jour ; les gestes à la main ensuite.)
+            if (MajParGitHubIci)
+            {
+                contenu.Add(Ui.Txt(PhraseNouvelleVersionBuild));
+                contenu.Add(Ui.Txt("Sans le launcher, à la main :", 14.5, "Doux").Marge(0, 8, 0, 6));
+            }
+            else contenu.Add(Ui.Txt(MajParGitHub ? PhraseNouvelleVersionSansBuild : PhraseNouvelleVersion));
             contenu.AddRange(NotesEtapes());
             contenu.Add(Ui.Champ("Version de ce launcher", Appli.VersionTexte));
             if (installe) contenu.Add(Ui.Rangee(Ui.Bouton("Ouvrir le dossier d'installation", () => Ouvrir(E.Racine), null, !E.Occupe)));
@@ -116,23 +129,33 @@ namespace Hnh
         FrameworkElement CarteInstallerJeu()
         {
             JournalInstallation enCours = InstallUnClic.EnCours();
+            bool entrePc = EntrePc.Permis;
+            // (1.5.3 : une installation commencée depuis un autre PC ne reprend plus.)
+            bool reprise = enCours != null && (entrePc || !EntrePc.DUnAutrePc(enCours.Source));
             var c = Ui.Carte(
                 Ui.Section("Installer le jeu"),
-                Ui.Txt("Le plus simple : depuis le PC qui partage, à la maison ou à distance (Radmin VPN). Tout le reste se fait tout seul, en 9 étapes."),
-                Ui.Note("Le jeu ne se télécharge jamais depuis Internet : il passe seulement d'un de nos PC à l'autre, par le réseau de la maison ou par Radmin VPN, chiffré et protégé par le code affiché sur le PC qui partage. Le jeu d'origine n'est jamais modifié ni supprimé."),
+                Ui.Txt(entrePc ? "Le plus simple : depuis le PC qui partage, à la maison ou à distance (Radmin VPN). Tout le reste se fait tout seul, en 9 étapes."
+                    : LanceDepuisLePack ? "Depuis un disque, une archive ou un dossier de ce PC : le jeu, puis HNH build, pris dans le pack HNH-Setup. Tout se fait tout seul, en 9 étapes."
+                    : "Depuis un disque, une archive ou un dossier de ce PC, en 9 étapes. " + InstallUnClic.HnhBuildViendra),
+                Ui.Note(entrePc ? "Le jeu ne se télécharge jamais depuis Internet : il passe seulement d'un de nos PC à l'autre, par le réseau de la maison ou par Radmin VPN, chiffré et protégé par le code affiché sur le PC qui partage. Le jeu d'origine n'est jamais modifié ni supprimé."
+                    : "Le jeu ne se télécharge jamais : il vient du dossier ou de l'archive que tu choisis, qui n'est jamais modifié ni supprimé. Une nouvelle version du launcher se prend sur la page GitHub du projet (dépôt « hnh-build », page « Releases »)."),
                 LanceDepuisLeZip ? Ui.Puce("Mauvais", "HNH-Setup.exe a été lancé depuis l'intérieur du .zip : ferme cette fenêtre, extrais d'abord tout (clic droit sur HNH-Setup.zip, « Extraire tout… »), puis lance HNH-Setup.exe depuis le dossier extrait.") : null,
                 enCours != null ? Ui.Puce("Alerte", "Une installation est commencée dans " + enCours.Destination + " : étape " + enCours.Etape + " sur " + InstallUnClic.NombreEtapes + " (" + InstallUnClic.Titres[Math.Max(1, Math.Min(InstallUnClic.NombreEtapes, enCours.Etape))] + ")"
                     + (enCours.Message.Length > 0 ? ". " + enCours.Message : ".")) : null,
-                enCours != null ? Ui.Rangee(Ui.Bouton("Reprendre l'installation", () => Agir(() => InstallerLeJeu(enCours.Source)), "Principal", !E.Occupe)) : null);
+                reprise ? Ui.Rangee(Ui.Bouton("Reprendre l'installation", () => Agir(() => InstallerLeJeu(enCours.Source)), "Principal", !E.Occupe)) : null,
+                enCours != null && !reprise ? Ui.Note("Elle avait commencé depuis un autre PC : elle ne reprend plus. Choisis le dossier du jeu ou son archive sur ce PC.") : null);
             var pc = (StackPanel)c.Child;
 
-            // 1. Depuis le PC qui partage : l'onglet « Téléchargement » (plan du 12 déc., 19h40).
-            pc.Children.Add(Ui.Section("Depuis le PC qui partage").Marge(0, 10, 0, 6));
-            pc.Children.Add(Ui.Note("Le plus simple : onglet « Téléchargement ». Tu choisis le dossier, tu tapes le code affiché sur le PC qui partage, et le launcher fait tout seul."));
-            pc.Children.Add(Ui.Rangee(Ui.Bouton("Ouvrir « Téléchargement »", () => Aller(PageTelechargementNo), enCours == null ? "Principal" : null, !E.Occupe)));
+            // 1. Depuis le PC qui partage : l'onglet « Téléchargement » (plan du 12 déc., 19h40 ; plus depuis la 1.5.3).
+            if (entrePc)
+            {
+                pc.Children.Add(Ui.Section("Depuis le PC qui partage").Marge(0, 10, 0, 6));
+                pc.Children.Add(Ui.Note("Le plus simple : onglet « Téléchargement ». Tu choisis le dossier, tu tapes le code affiché sur le PC qui partage, et le launcher fait tout seul."));
+                pc.Children.Add(Ui.Rangee(Ui.Bouton("Ouvrir « Téléchargement »", () => Aller(PageTelechargementNo), enCours == null ? "Principal" : null, !E.Occupe)));
+            }
 
             // 2. Depuis un disque branché sur ce PC.
-            pc.Children.Add(Ui.Section("Ou depuis un disque branché sur ce PC").Marge(0, 12, 0, 6));
+            pc.Children.Add(Ui.Section(entrePc ? "Ou depuis un disque branché sur ce PC" : "Le dossier du jeu, ou son archive").Marge(0, 12, 0, 6));
             pc.Children.Add(Ui.Note("Le dossier du jeu (celui qui contient MicrosoftGame.Config), le disque externe lui-même, ou une archive .zip, .7z ou .rar."));
             pc.Children.Add(Ui.Rangee(
                 Ui.Bouton("Choisir le dossier du jeu…", () => ChoisirDossierJeu(), null, !E.Occupe),
@@ -178,6 +201,7 @@ namespace Hnh
         async Task InstallerLeJeu(string choisi, string code = null, string ipConnue = null, string destination = null, bool malgreCarte = false)
         {
             if (string.IsNullOrEmpty(choisi)) return;
+            if (!EntrePc.Permis && EntrePc.DUnAutrePc(choisi)) { Dire("Ce dossier est sur un autre PC. " + EntrePc.Phrase, "Alerte"); return; }
             // (Le code reste en mémoire, pour « Réessayer » ; le journal le garde chiffré pour une reprise.)
             if (code == null && unClic != null && Sources.Memes(unClic.Choisi, choisi)) { code = unClic.Code; ipConnue = unClic.Ip; if (destination == null) destination = unClic.Destination; malgreCarte = malgreCarte || unClic.MalgreCarte; }
             unClic = new EtatUnClic { Choisi = choisi, Code = code, Ip = ipConnue, Destination = destination, MalgreCarte = malgreCarte };
@@ -200,7 +224,8 @@ namespace Hnh
             {
                 // L'installation faite devient celle de ce launcher.
                 E.Racine = r.Destination;
-                Dire("Prêt à jouer !", "Bon");
+                bool hnh = InstallUnClic.HnhBuildLa(r.Destination);
+                Dire(hnh ? "Prêt à jouer !" : "Le jeu est installé, mais pas HNH build.", hnh ? "Bon" : "Alerte");
                 await TourDHorizon();
                 IconeDeLaFenetre();
             }
@@ -244,8 +269,20 @@ namespace Hnh
             d.Choisie = new CarteGraphique { Nom = "AMD Radeon RX 6700 XT", Fabricant = "amd", Materielle = true, MemoireDediee = 12L << 30 };
             d.Cartes.Add(d.Choisie);
             string refus = InstallUnClic.RefusCarte(d, out conseil);
-            unClic = new EtatUnClic { Choisi = AdresseReseau.Ecrire("192.168.1.20", AdresseReseau.PortParDefaut), Destination = "D:\\Jeux\\GTA 6", Etape = 1 };
+            unClic = new EtatUnClic { Choisi = "E:\\GTA VI", Destination = "D:\\Jeux\\GTA 6", Etape = 1 };
             unClic.Resultat = new ResultatInstallation { Etape = 1, Message = refus, Conseil = conseil, CarteRefusee = true };
+            Montrer();
+        }
+
+        // (Aperçus : « Prêt à jouer » à la fin d'une installation en un clic réussie, depuis un dossier du jeu de ce PC.)
+        internal void ApercuPretAJouer()
+        {
+            FermerQuestion();
+            Dire("", "Accent");
+            CacherActivite();
+            unClic = new EtatUnClic { Choisi = Path.Combine(E.Racine, "copie-du-jeu"), Destination = E.Racine, Etape = InstallUnClic.NombreEtapes };
+            for (int n = 1; n <= InstallUnClic.NombreEtapes; n++) unClic.Phrases[n] = "Fait.";
+            unClic.Resultat = new ResultatInstallation { Reussi = true, Etape = InstallUnClic.NombreEtapes, Destination = E.Racine };
             Montrer();
         }
 
@@ -258,14 +295,17 @@ namespace Hnh
         FrameworkElement PageUnClic()
         {
             ResultatInstallation r = unClic.Resultat;
-            var p = Ui.Pile(Ui.Titre(r != null && r.Reussi ? "Prêt à jouer" : "Installation du jeu", Ui.Pastille("Jeu choisi : " + unClic.Choisi)));
+            // (Revue de la 1.5.3, B1 : installé sans HNH build, ni « Prêt à jouer » ni JOUER.)
+            bool sansHnh = r != null && r.Reussi && !InstallUnClic.HnhBuildLa(r.Destination);
+            var p = Ui.Pile(Ui.Titre(r != null && r.Reussi ? (sansHnh ? "Jeu installé, sans HNH build" : "Prêt à jouer") : "Installation du jeu", Ui.Pastille("Jeu choisi : " + unClic.Choisi)));
             for (int n = 1; n <= InstallUnClic.NombreEtapes; n++)
             {
                 bool faite = r != null && r.Reussi || n < unClic.Etape;
                 bool courante = n == unClic.Etape && !(r != null && r.Reussi);
                 bool rate = courante && r != null && !r.Reussi;
                 string couleur = rate ? (r.Annule ? "Alerte" : "Mauvais") : faite ? "Bon" : courante ? "Accent" : "Bord";
-                var carte = Ui.Carte(Ui.Puce(couleur, n + ". " + InstallUnClic.Titres[n], 16));
+                if (sansHnh && (n == 4 || n == InstallUnClic.NombreEtapes)) couleur = "Alerte";
+                var carte = Ui.Carte(Ui.Puce(couleur, n + ". " + (sansHnh && n == InstallUnClic.NombreEtapes ? "Jeu installé, sans HNH build" : InstallUnClic.Titres[n]), 16));
                 var pc = (StackPanel)carte.Child;
                 carte.Opacity = faite || courante ? 1 : 0.6;
                 if (!string.IsNullOrEmpty(unClic.Phrases[n]) && (courante || faite)) pc.Children.Add(Ui.Txt(unClic.Phrases[n], 14.5, "Doux").Marge(Ui.Retrait, 0, 0, 6));
@@ -295,14 +335,26 @@ namespace Hnh
 
         FrameworkElement CartePret()
         {
-            var c = Ui.Carte(
+            // (Revue de la 1.5.3, B1 : sans vodka.exe, ni « HNH build installé » ni JOUER.)
+            bool hnh = unClic == null || unClic.Resultat == null || InstallUnClic.HnhBuildLa(unClic.Resultat.Destination);
+            var c = !hnh ? Ui.Carte(
+                Ui.Section("Le jeu est installé, pas HNH build"),
+                Ui.Txt("Sans HNH build, le jeu ne se lance pas. " + InstallUnClic.HnhBuildViendra + " Le raccourci « HNH Launcher » est sur le bureau et dans le menu Démarrer."))
+              : Ui.Carte(
                 Ui.Section("Prêt à jouer"),
                 Ui.Txt("Le jeu et HNH build sont installés. Le raccourci « HNH Launcher » est sur le bureau et dans le menu Démarrer."),
                 Ui.RangeeCentree(
                     Ui.BoutonJouer("JOUER", () => { unClic = null; Aller(0); }, !E.Occupe, haloJouer),
                     Ui.Bouton("Coop (bientôt)", () => Dire("Le coop arrive dans une prochaine version : le launcher vérifiera que tous les PC ont la même version avant de rejoindre une partie.", "Accent"), null, false)).Marge(0, 12, 0, 12));
             var pn = (StackPanel)c.Child;
-            if (!PcDuBanc)
+            // (Sans HNH build, pas de « Nouvelle version » : il n'y a encore rien à mettre à jour.)
+            if (hnh && !PcDuBanc && MajParGitHub)
+            {
+                // (1.6.0 : une phrase suffit ; les gestes à la main restent dans « Installation et mises à jour ».)
+                pn.Children.Add(Ui.Section("Nouvelle version"));
+                pn.Children.Add(Ui.Txt(PhraseNouvelleVersionBuild));
+            }
+            else if (hnh && !PcDuBanc)
             {
                 pn.Children.Add(Ui.Section("Nouvelle version du launcher"));
                 pn.Children.Add(Ui.Txt(PhraseNouvelleVersion));

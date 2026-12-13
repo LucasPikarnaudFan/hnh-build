@@ -15,9 +15,10 @@
 # aucune publication (interrupteur ferme). Ce fichier ne contient jamais de cle privee.
 # Code de sortie : 0 si tout est compile, 1 en cas d'erreur, 3 si le jeu tourne (rien n'est fait).
 param(
-    [string]$Version = '1.5.2',
+    [string]$Version = '1.6.0',
     [string]$Sortie = '',
     [string[]]$Definitions = @(),
+    [string]$DepotGitHub = '',
     [switch]$SansEssais,
     [switch]$Attendre
 )
@@ -53,8 +54,23 @@ foreach ($r in $references) { if (-not (Test-Path -LiteralPath $r)) { Stop-Compi
 # (code 3) ; avec -Attendre il patiente, avec un nouveau controle toutes les 60 secondes.
 # (Depuis le 12 dec. 2026 : aussi VODKA et les programmes de larp. Les noms exacts, revue 55 point 2.2 :
 # vodka-launcher, VODKA-Setup et les essais cargo larp_<crate>-<empreinte> ne sont pas le jeu.)
+# (13 dec. 2026, tache 110 : un victory.exe lance par un essai, par sa commande "hardware" ou par un programme d'essai,
+# n'est pas une partie ; meme regle que Test-VictoryDEssai de essais.ps1. Avant, il arretait les compilations des essais.)
+function Test-VictoryDEssai($p) {
+    if ([string]$p.CommandLine -match '(?i)(^|[\s"])-{0,2}hardware([\s"]|$)') { return $true }
+    $parent = $null
+    try { $parent = Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$p.ParentProcessId) -ErrorAction Stop } catch { }
+    if (-not $parent) { return $false }
+    $chemin = [string]$parent.ExecutablePath
+    if (-not $chemin -or $chemin -ieq 'C:\GTA6-PC\HNH Launcher.exe') { return $false }
+    return ($chemin -match '(?i)\\sortie\\|hnh-launcher-essai|\\journal\\atelier\\|\\HNH-essais' -or [string]$parent.Name -match '(?i)^(essai-160|essai-materiel)\.exe$')
+}
 function Test-JeuEnCours {
-    return (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(victory|game_scarlett_master|vodka|larp)$' }).Count -gt 0)
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe'" -ErrorAction SilentlyContinue)) {
+        if ($p.Name -ieq 'victory.exe' -and (Test-VictoryDEssai $p)) { continue }
+        return $true
+    }
+    return $false
 }
 while (Test-JeuEnCours) {
     if (-not $Attendre) {
@@ -64,6 +80,18 @@ while (Test-JeuEnCours) {
     Write-Host ('{0:HH:mm:ss} le jeu tourne : la compilation attend (nouveau controle dans 60 s).' -f (Get-Date))
     Start-Sleep -Seconds 60
 }
+
+# (1.6.0) Le depot GitHub du build (<compte>/hnh-build), range dans l'application (AssemblyMetadata "hnh-depot-github") :
+# -DepotGitHub, sinon la ligne "depot :" de outil\gh\connexion-faite.txt. Jamais ecrit dans un fichier suivi.
+if (-not $DepotGitHub) {
+    $cf = 'C:\GTA6-PC\outil\gh\connexion-faite.txt'
+    if (Test-Path -LiteralPath $cf) {
+        $l = Get-Content -LiteralPath $cf | Where-Object { $_ -match '^depot\s*:\s*([A-Za-z0-9-]+/[A-Za-z0-9._-]+)' } | Select-Object -First 1
+        if ($l -and $l -match '^depot\s*:\s*([A-Za-z0-9-]+/[A-Za-z0-9._-]+)') { $DepotGitHub = $Matches[1] }
+    }
+}
+if ($DepotGitHub -and $DepotGitHub -notmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$') { Stop-Compilation "depot GitHub illisible : $DepotGitHub (attendu : proprietaire/nom)" }
+$ligneDepot = $(if ($DepotGitHub) { '[assembly: AssemblyMetadata("hnh-depot-github", "' + $DepotGitHub + '")]' } else { '' })
 
 $obj = Join-Path $Sortie 'obj'
 foreach ($d in $Sortie, $obj, (Join-Path $Sortie 'outil'), (Join-Path $Sortie 'essai')) {
@@ -89,6 +117,7 @@ using System.Runtime.Versioning;
 [assembly: AssemblyInformationalVersion("$Version")]
 [assembly: ComVisible(false)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
+$ligneDepot
 "@
     [System.IO.File]::WriteAllText($fichier, $texte, $utf8AvecMarque)
 }

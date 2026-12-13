@@ -1,20 +1,27 @@
 # Publie HNH Launcher. Ecrit par Claude pour HNH le 12 dec. 2026. ASCII uniquement.
 #
-# Deux sorties, separees (decisions D6, D7 et D8 du chef de projet, 12 dec. 2026) :
-#  1. GitHub : seulement "HNH Launcher.exe" (icone neutre) dans une release, et le code du launcher dans
-#     un commit "instantane" par version (D8) : l'arbre audite de la version, rien de l'historique local. Son
-#     parent est le dernier commit de GitHub (le README, puis l'instantane precedent) : jamais de poussee forcee.
-#     Le paquet de jeu (VODKA, runtimes) ne va jamais sur GitHub.
-#  2. Les autres PC (-AutresPC) : la publication signee (cle HNH-Publication de Windows) du launcher et du paquet que
-#     joue "GTA 6" sur le PC principal (D7 : references-copie\vodka-0.6.3, sans data, cache, logs ni reglages, avec les
-#     licences des runtimes), rangee dans <Racine>\maj-hnh\publications : seul le partage du launcher de ce PC la donne
-#     (PUBLICATION, CONTENU), a la maison ou par Radmin VPN, avec le code.
+# Une seule sortie depuis la 1.6.0 (decisions D6 et D8 du 12 dec. 2026 ; H, H6 et I du 13 dec. 2026) : GitHub.
+#  - Le code du launcher dans un commit "instantane" par version (D8) : l'arbre audite de la version, rien de
+#    l'historique local. Son parent est le dernier commit de GitHub : jamais de poussee forcee.
+#  - La release : la publication signee (cle HNH-Publication de Windows) du launcher et du paquet que joue "GTA 6"
+#    (D7 : references-copie\vodka-0.6.3, sans data, cache, logs ni reglages, avec les licences des runtimes), dont
+#    seuls les contenus "depot" partent, nommes par leur SHA-256 ; HNH.Launcher.exe (le lien
+#    releases/latest/download/HNH.Launcher.exe deja donne aux autres PC continue de marcher) ; la signature et le
+#    manifeste en dernier. Jamais le jeu, ni un fichier tire du jeu ou le runtime Visual C++ ("partage" : ils viennent
+#    avec le jeu), ni un runtime de tiers ("officiel" : chaque PC le prend a sa source officielle).
+#  - Decision I : ce PC ne donne plus rien a un autre PC. -AutresPC n'a plus d'effet ; la publication est rangee dans
+#    <Racine>\maj-hnh\publications-github, que le partage d'un launcher 1.5.x ne sert pas (il ne lit que
+#    maj-hnh\publications).
 # L'audit (C:\GTA6-PC\tools\audit-depot.py) passe sur l'instantane et sur chaque fichier de la release : s'il
 # renvoie autre chose que 0, rien n'est ecrit sur GitHub. Ses ATTENTION sont lues par la revue et le controle
 # qualite avant la publication.
 # Les mots interdits (1.5.2, tache 95 du 13 dec. 2026) : controle-noms.py, a cote de ce script, relit l'instantane
-# (avec son historique quand son parent est le main de GitHub), l'exe, les notes et la publication pour les autres
-# PC avant sa copie : un seul mot trouve, et rien n'est ecrit sur GitHub ni copie dans maj-hnh\publications.
+# (avec son historique quand son parent est le main de GitHub), l'exe, les notes et la publication avant sa copie et
+# avant son envoi : un seul mot trouve, et rien n'est ecrit sur GitHub ni range dans maj-hnh\publications-github.
+# 1.6.0 (T3) : la publication passe aussi par l'audit (--publication ; --sources pour le code source de vodka.exe).
+# Refus (plan H2) : un fichier "partage" qui change ou s'ajoute par rapport a la publication precedente : "un fichier
+# tire du jeu a change : il faut le correctif (plan H2)". vodka.exe (GPL-3.0) ne part qu'avec son code source
+# (-Sources, plan D7). La release reste en brouillon tant qu'un fichier manque ; elle n'est publiee qu'ensuite.
 #
 # 1.5.1 (revue A du 12 dec. 2026 : B1, B2, m1) :
 #  - B1 : git et gh sont lances par Lancer : leurs lignes sur stderr (git y ecrit "From ..." et "To ..." meme
@@ -35,15 +42,20 @@
 #   -Version 1.5.1     version du launcher (compiler.ps1 -Version)
 #   -Simuler           dit seulement ce qu'il ferait : aucune ecriture ; avec -GitHub, une seule lecture sur le
 #                      reseau, sans identifiants : git ls-remote de main (le parent qu'aurait l'instantane)
-#   -AutresPC          fait aussi la publication pour les autres PC (dans -Racine, C:\GTA6-PC par defaut)
-#   -GitHub            pousse l'instantane, le tag v<version> et cree la release (feu vert du chef de projet)
+#   -AutresPC          sans effet depuis la decision I (13 dec. 2026) : un message le dit
+#   -GitHub            fait la publication du build (ou reprend celle deja faite pour cet exe), pousse l'instantane
+#                      et le tag v<version>, puis la release (feu vert du chef de projet)
+#   -Publication <dossier>  la publication que porte la release, a la place de celle que ferait -GitHub ; avec
+#                      -UrlEssai, la seule facon d'essayer la release de la publication (sans elle, un essai fait la
+#                      release du launcher seul, comme en 1.5.2)
+#   -Sources <archive .zip>  le code source correspondant de vodka.exe (GPL-3.0), joint a la release
 #   -Paquet, -Licences, -Racine, -Depot, -Rapports : voir param() ; -Depot vient par defaut de
 #                      outil\gh\connexion-faite.txt (ligne "depot :")
 #   -UrlEssai file:///<depot nu>   ESSAIS SEULEMENT (essai-publier.ps1) : un depot local a la place de GitHub,
 #                      avec -Gh (un faux gh, jamais le vrai) et -GhConfig (un dossier d'essai) ; sans -AutresPC
+#                      ni -Sources
 # Sans -GitHub : compile, fait l'instantane (ref locale refs/hnh/instantane/v<version>) et les audits, rien ne sort.
-# Pour reprendre une publication arretee : la meme commande (sans -AutresPC si la publication pour les autres PC est
-# faite : publier.txt le dit).
+# Pour reprendre une publication arretee : la meme commande (la publication deja faite pour cet exe est reprise).
 # Refuse si un jeu ou le banc tourne. Codes de sortie : 0 fait (ou simule, ou deja publie), 1 erreur ou refus.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -57,7 +69,9 @@ param(
     [string]$Rapports = 'C:\GTA6-PC\journal\atelier\launcher\publications',
     [string]$UrlEssai = '',
     [string]$Gh = 'C:\GTA6-PC\outil\gh\bin\gh.exe',
-    [string]$GhConfig = 'C:\GTA6-PC\outil\gh\config'
+    [string]$GhConfig = 'C:\GTA6-PC\outil\gh\config',
+    [string]$Publication = '',
+    [string]$Sources = ''
 )
 $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
@@ -72,6 +86,16 @@ $script:journal = ''
 $script:reprise = ''
 $script:Sortie = @()
 $script:Erreurs = @()
+
+# Les variables d'environnement que ce script pose sont remises comme avant a chaque sortie, meme s'il est lance par
+# & dans une session PowerShell (revue de la 1.5.2, S8).
+$script:envAvant = @{}
+foreach ($v in 'GIT_TERMINAL_PROMPT', 'GCM_INTERACTIVE', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GH_CONFIG_DIR', 'GH_PROMPT_DISABLED', 'GH_NO_UPDATE_NOTIFIER', 'GIT_INDEX_FILE') {
+    $script:envAvant[$v] = [Environment]::GetEnvironmentVariable($v, 'Process')
+}
+function Remettre-Environnement {
+    foreach ($v in @($script:envAvant.Keys)) { [Environment]::SetEnvironmentVariable($v, $script:envAvant[$v], 'Process') }
+}
 
 # Un jeton ne s'ecrit jamais, ni a l'ecran ni dans le journal : les formes des jetons de GitHub et "password=".
 function Masquer([string]$t) {
@@ -88,6 +112,7 @@ function Noter([string]$t) {
 function Arreter([string]$t) {
     Noter ('ARRET : ' + $t)
     if ($script:reprise) { Noter ('Pour reprendre : ' + $script:reprise) }
+    Remettre-Environnement
     exit 1
 }
 
@@ -164,24 +189,99 @@ function Lire-Compte {
 # Les mots interdits (tache 95) : controle-noms.py. Rend son code (0 rien trouve, 1 un mot trouve, 2 erreur) ; les
 # lignes TROUVE et ERREUR vont a l'ecran, et $script:VerdictNoms garde la ligne VERDICT.
 function Controle-Noms([string[]]$quoi) {
-    $c = Lancer 'py' (@('-3', '-I', '-X', 'utf8', '-B', $controleNoms) + $quoi) -Muet
+    # (M1, revue de la 1.5.2 : seul le nom exact du compte du depot est ignore, dans une adresse de ce depot.)
+    # (Sans depot connu, controle-noms.py lit outil\gh\connexion-faite.txt, ou ne laisse rien.)
+    $compteNoms = $(if ($Depot -match '^([A-Za-z0-9][A-Za-z0-9-]*)/') { @('--compte', $Matches[1]) } else { @() })
+    $c = Lancer 'py' (@('-3', '-I', '-X', 'utf8', '-B', $controleNoms) + $quoi + $compteNoms) -Muet
     foreach ($l in @($script:Sortie)) { if ([string]$l -like 'TROUVE*' -or [string]$l -like 'ERREUR*') { Dire ('   ' + $l) } }
     $script:VerdictNoms = [string](@($script:Sortie | Where-Object { [string]$_ -like 'VERDICT*' }) | Select-Object -Last 1)
     if (-not $script:VerdictNoms) { $script:VerdictNoms = 'pas de verdict (code ' + $c + ')' + $(if (@($script:Erreurs).Count) { ' : ' + ((@($script:Erreurs) | Select-Object -First 2) -join ' | ') } else { '' }) }
     return $c
 }
 
-# La publication pour les autres PC (etape 5) : son nom, la precedente et la commande du launcher. Le meme calcul pour
-# la simulation et pour la vraie (controle qualite du 12 dec. 2026, point 6 : le plan montre --exe-launcher et --jeu
-# comme la vraie commande). Lit seulement : -Racine\maj-hnh\publications et -Racine\jeu\MicrosoftGame.Config.
-function Plan-AutresPC([string]$exeArg, [string]$tempArg, [string]$resultatArg) {
-    $pubs = Join-Path $Racine 'maj-hnh\publications'
+# (1.6.0) Les publications rangees : maj-hnh\publications (celles des launchers 1.5.x, que leur partage servait) et
+# maj-hnh\publications-github (celles de GitHub, jamais servies : decision I). Les noms suivent un seul ordre.
+function Dossiers-Publications { return @((Join-Path $Racine 'maj-hnh\publications'), (Join-Path $Racine 'maj-hnh\publications-github')) }
+function Ordre-Publication([string]$n) { return [version](($n -replace '^HNH-', '') -replace '\.0+(\d)', '.$1') }
+function Noms-Publications {
+    $l = @()
+    foreach ($d in Dossiers-Publications) {
+        if (Test-Path -LiteralPath $d) { $l += @(Get-ChildItem -LiteralPath $d -Directory | Where-Object { $_.Name -match '^HNH-\d{4}\.\d{2}\.\d{2}\.\d+$' } | ForEach-Object { $_.Name }) }
+    }
+    return @($l | Sort-Object -Unique)
+}
+
+# (1.6.0) Le manifeste d'une publication : $null s'il manque ; arret s'il est illisible.
+function Lire-Manifeste([string]$dossier) {
+    $f = Join-Path $dossier 'hnh-publication.json'
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    try { return ([IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { Arreter ("manifeste illisible : $f : " + $_.Exception.Message) }
+}
+function Source-De($f) { if ($f.PSObject.Properties['source'] -and $f.source) { return [string]$f.source }; return 'depot' }
+function Launcher-De($m) { return (@(@($m.fichiers) | Where-Object { [string]$_.chemin -eq 'HNH Launcher.exe' }) | Select-Object -First 1) }
+
+# (1.6.0) La publication deja faite pour cet exe (son launcher a cette empreinte) : '' s'il n'y en a pas. Un passage
+# arrete plus tot n'en refait pas une autre (la compilation est deterministe : meme commit, meme exe).
+function Publication-Pour([string]$sha) {
+    $d = Join-Path $Racine 'maj-hnh\publications-github'
+    if (-not (Test-Path -LiteralPath $d)) { return '' }
+    foreach ($p in @(Get-ChildItem -LiteralPath $d -Directory | Where-Object { $_.Name -match '^HNH-\d{4}\.\d{2}\.\d{2}\.\d+$' } | Sort-Object { Ordre-Publication $_.Name } -Descending)) {
+        $m = Lire-Manifeste $p.FullName
+        if ($null -eq $m) { continue }
+        $l = Launcher-De $m
+        if ($l -and [string]$l.sha256 -eq $sha) { return $p.FullName }
+    }
+    return ''
+}
+
+# (1.6.0) Le manifeste de la publication precedente d'une publication : $null si elle n'en nomme pas ; cherchee a cote
+# d'elle, puis dans les publications rangees ; arret si elle en nomme une absente (le controle des fichiers "partage"
+# ne peut pas se faire).
+function Manifeste-Precedent($m, [string]$dossierPub, [string]$suite) {
+    $prec = ''
+    if ($m.PSObject.Properties['precedente']) { $prec = [string]$m.precedente }
+    if (-not $prec) { return $null }
+    foreach ($d in @((Split-Path -Parent $dossierPub)) + @(Dossiers-Publications)) {
+        $mp = Lire-Manifeste (Join-Path $d $prec)
+        if ($null -ne $mp) { return $mp }
+    }
+    Arreter ("la publication precedente $prec est introuvable : le controle des fichiers tires du jeu ne peut pas se faire ; $suite")
+}
+
+# (1.6.0, plan H2) Un fichier "partage" (tire du jeu, ou le runtime Visual C++ pose a cote de vodka.exe) ne vient
+# jamais par une mise a jour : tant que le correctif n'existe pas, il ne change pas d'une publication a la suivante.
+# Arret s'il a un autre contenu, ou s'il s'ajoute, par rapport a la precedente (sans precedente : rien a comparer).
+# Rend leur nombre.
+function Controle-Partage($mNouveau, $mPrecedent, [string]$suite) {
+    $n = @(@($mNouveau.fichiers) | Where-Object { (Source-De $_) -eq 'partage' }).Count
+    if ($null -eq $mPrecedent) { return $n }
+    $avant = @{}
+    foreach ($f in @($mPrecedent.fichiers)) { $avant[([string]$f.chemin).ToLowerInvariant()] = [string]$f.sha256 }
+    $changes = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @($mNouveau.fichiers)) {
+        if ((Source-De $f) -ne 'partage') { continue }
+        $cle = ([string]$f.chemin).ToLowerInvariant()
+        if (-not $avant.ContainsKey($cle)) { $changes.Add([string]$f.chemin + ' (ajoute)') }
+        elseif ($avant[$cle] -ne [string]$f.sha256) { $changes.Add([string]$f.chemin + ' (autre contenu)') }
+    }
+    if ($changes.Count -gt 0) {
+        $liste = ($changes.ToArray() | Select-Object -First 5) -join ', '
+        if ($changes.Count -gt 5) { $liste += ' (et ' + ($changes.Count - 5) + ' autres)' }
+        Arreter ('un fichier tire du jeu a change : il faut le correctif (plan H2) ; ' + $changes.Count + ' fichier(s) "partage" : ' + $liste + ' ; ' + $suite)
+    }
+    return $n
+}
+
+# La publication du build (etape 5) : son nom, la precedente et la commande du launcher. Le meme calcul pour la
+# simulation et pour la vraie (controle qualite du 12 dec. 2026, point 6 : le plan montre --exe-launcher et --jeu
+# comme la vraie commande). Lit seulement : les publications rangees et -Racine\jeu\MicrosoftGame.Config.
+function Plan-Publication([string]$exeArg, [string]$tempArg, [string]$resultatArg) {
+    $pubs = Join-Path $Racine 'maj-hnh\publications-github'
     $jour = Get-Date -Format 'yyyy.MM.dd'
-    $existants = @()
-    if (Test-Path -LiteralPath $pubs) { $existants = @(Get-ChildItem -LiteralPath $pubs -Directory | Where-Object { $_.Name -match '^HNH-\d{4}\.\d{2}\.\d{2}\.\d+$' } | ForEach-Object { $_.Name }) }
+    $existants = Noms-Publications
     $n = 1 + (@($existants | Where-Object { $_ -like "HNH-$jour.*" } | ForEach-Object { [int]($_.Split('.')[-1]) }) + 0 | Measure-Object -Maximum).Maximum
     $nom = "HNH-$jour.$n"
-    $precedente = @($existants | Sort-Object { [version](($_ -replace '^HNH-', '') -replace '\.0+(\d)', '.$1') }) | Select-Object -Last 1
+    $precedente = @($existants | Sort-Object { Ordre-Publication $_ }) | Select-Object -Last 1
     $a = @('--preparer-setup', $tempArg, '--vodka', $Paquet, '--version', $nom, '--cle-windows', '--sans-zip', '--exe-launcher', $exeArg, '--licences', $Licences, '--resultat', $resultatArg)
     if ($precedente) { $a += @('--precedente', $precedente) }
     $jeu = Join-Path $Racine 'jeu'
@@ -194,6 +294,7 @@ trap { Arreter ('erreur : ' + $_.Exception.Message) }
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Arreter "version illisible : $Version (attendu : 1.5.1)" }
 $essai = $UrlEssai -ne ''
+if (($Publication -or $Sources) -and -not $GitHub) { Arreter '-Publication et -Sources ne servent qu avec -GitHub (la release)' }
 if ($Depot -eq '' -and -not $essai) {
     $cf = 'C:\GTA6-PC\outil\gh\connexion-faite.txt'
     if (Test-Path -LiteralPath $cf) {
@@ -211,6 +312,7 @@ if ($essai) {
     if ($ghPlein -ieq $vraiGh -or (Split-Path -Leaf $ghPlein) -ieq 'gh.exe') { Arreter "avec -UrlEssai, -Gh doit etre un faux gh d'essai, jamais le vrai : $Gh" }
     if ($ghConfigPlein -ieq $vraiGhConfig) { Arreter "avec -UrlEssai, -GhConfig doit etre un dossier d'essai : $GhConfig" }
     if ($AutresPC) { Arreter "-UrlEssai ne fait pas la publication pour les autres PC : sans -AutresPC" }
+    if ($Sources) { Arreter "-UrlEssai n'envoie pas de code source : sans -Sources" }
     if ([IO.Path]::GetFullPath($Rapports).TrimEnd('\') -ieq $vraisRapports) { Arreter "avec -UrlEssai, -Rapports doit etre un dossier d'essai" }
     $url = $UrlEssai
 } else {
@@ -230,7 +332,7 @@ if ($p.Count -gt 0) {
 }
 
 # Le code publie est celui du dernier commit : aucun changement en cours dans les fichiers suivis.
-$sale = Git-Sortie status --porcelain --untracked-files=no
+$sale = Git-Sortie --no-optional-locks status --porcelain --untracked-files=no
 if ($sale) { if ($Simuler) { Dire ('ATTENTION : des fichiers suivis ont des changements hors commit (' + (@($sale).Count) + ') : la vraie publication refusera') } else { Arreter 'des fichiers suivis ont des changements hors commit : committer d abord' } }
 $head = (Git-Sortie rev-parse HEAD).Trim()
 $branche = (Git-Sortie rev-parse --abbrev-ref HEAD).Trim()
@@ -263,7 +365,7 @@ if ($Simuler) {
         else { $parentTexte += " ; GitHub n'a pas repondu sans identifiants (git ls-remote, code $c)" }
         Dire "0. GitHub ($Depot) : GH_CONFIG_DIR=$GhConfig, GIT_TERMINAL_PROMPT=0 ; identifiants de gh verifies (git credential fill, sans reseau) ; git ls-remote ; git fetch de main (arret s'il echoue) ; reprise si main a deja l'instantane de v$Version"
     }
-    Dire "1. Compiler : compiler.ps1 -Version $Version -Sortie <temp> -SansEssais, puis copie dans le dossier du rapport (seule cette copie sert ensuite)"
+    Dire ("1. Compiler : compiler.ps1 -Version $Version -Sortie <temp> -SansEssais" + $(if ($Depot) { ' -DepotGitHub <depot>' } else { '' }) + ", puis copie dans le dossier du rapport (seule cette copie sert ensuite)")
     Dire ("2. Instantane (D8) : l'arbre du commit $($head.Substring(0, 12)), " + $fichiersArbre.Count + ' fichiers' + $(if ($ajouteReadme) { ' + README.md (outil\gh\README-depot.md)' } else { '' }) + ", message ""HNH Launcher $Version"" ; parent : $parentTexte")
     Dire "3. Audit de l'instantane : py -3 -I -X utf8 $audit --git <depot> --ref refs/hnh/instantane/v$Version --historique --json <rapport>"
     Dire "4. Audit de la release : --actif <rapport>\HNH Launcher.exe et --actif <notes de la release>"
@@ -271,16 +373,24 @@ if ($Simuler) {
     if ($ajouteReadme) { $argsNoms += @('--readme', $readmeDepot) }
     $cn = Controle-Noms $argsNoms
     Dire ("4 bis. Mots interdits (controle-noms.py) : l'instantane" + $(if ($GitHub) { ' avec son historique' } else { '' }) + ", l'exe et les notes ; ici, l'arbre de HEAD" + $(if ($ajouteReadme) { ' et README.md' } else { '' }) + ' : ' + $script:VerdictNoms + $(if ($cn -ne 0) { ' : ATTENTION, la vraie publication refusera' } else { '' }))
-    if ($AutresPC) {
+    if ($AutresPC) { Dire "ATTENTION : -AutresPC n'a plus d'effet (decision I du 13 dec. 2026 : ce PC ne donne plus rien a un autre PC) ; la publication du build se fait avec -GitHub et ne part que sur GitHub" }
+    if ($Publication) { Dire "5. Publication du build : $Publication (-Publication)" }
+    elseif ($AutresPC -or ($GitHub -and -not $essai)) {
         $lb = Join-Path $Paquet 'VODKA\launch-banc.ps1'
-        $pf = Plan-AutresPC '<rapport>\HNH Launcher.exe' '<temp>' '<rapport>\publication-autres-pc.txt'
+        $pf = Plan-Publication '<rapport>\HNH Launcher.exe' '<temp>' '<rapport>\publication.txt'
         $ligneArgs = (@($pf.Arguments) | ForEach-Object { if ($_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
-        Dire ('5. Publication pour les autres PC : "<rapport>\HNH Launcher.exe" ' + $ligneArgs + ', puis copie dans ' + (Join-Path $pf.Publications $pf.Nom) + ' (precedente : ' + $(if ($pf.Precedente) { $pf.Precedente } else { 'aucune' }) + ') ; mots interdits relus avant la copie (controle-noms.py --paquet)')
+        Dire ('5. Publication du build' + $(if ($GitHub) { '' } else { ' (seulement avec -GitHub : ici, rien)' }) + ' ; celle deja faite pour cet exe est reprise, sinon : "<rapport>\HNH Launcher.exe" ' + $ligneArgs + ', puis copie dans ' + (Join-Path $pf.Publications $pf.Nom) + ' (jamais servie a un autre PC ; precedente : ' + $(if ($pf.Precedente) { $pf.Precedente } else { 'aucune' }) + ') ; fichiers "partage" compares a la precedente (refus s''ils changent, plan H2) ; mots interdits relus avant la copie (controle-noms.py --paquet)')
         if ((Test-Path -LiteralPath $lb) -and -not (Select-String -LiteralPath $lb -SimpleMatch 'hnh-pc.ini' -Quiet)) { Dire '   ATTENTION : launch-banc.ps1 du paquet ne lit pas encore hnh-pc.ini : les autres PC joueraient en Series X (leurs fils de rendu, eux, passent par le launcher)' }
     }
     if ($GitHub) {
-        Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version <rapport>\HNH Launcher.exe --verify-tag (empreinte reverifiee juste avant), refs/hnh/publie"
+        if ($Publication -or -not $essai) {
+            Dire ('5 bis. Avant tout envoi : le launcher de la publication est l''exe de ce passage ; contenus "depot" relus (taille, SHA-256) ; fichiers "partage" compares a la precedente ; audit --publication' + $(if ($Sources) { " et --sources $Sources" } else { ' (sans -Sources, une publication qui porte vodka.exe ne part pas, plan D7)' }) + ' ; mots interdits (controle-noms.py --paquet)')
+            Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version --draft --verify-tag, puis gh release upload un par un : les contenus depot (nommes par leur SHA-256), le code source, HNH.Launcher.exe (empreinte reverifiee juste avant), hnh-publication.sig, hnh-publication.json ; tout est relu sur GitHub, puis gh release edit --draft=false ; refs/hnh/publie"
+        } else {
+            Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version <rapport>\HNH Launcher.exe --verify-tag (empreinte reverifiee juste avant), refs/hnh/publie (essai sans -Publication : le launcher seul)"
+        }
     } else { Dire '6. GitHub : rien (sans -GitHub)' }
+    Remettre-Environnement
     exit 0
 }
 
@@ -335,7 +445,10 @@ if (-not $GitHub) { $parentTexte += ' (provisoire : refait sur le dernier commit
 # 1. Compiler, hors de sortie\ (m1), puis la copie du rapport : la seule qui sert ensuite.
 $compilation = Join-Path $env:TEMP ('hnh-publier-compilation-' + $PID)
 if (Test-Path -LiteralPath $compilation) { Remove-Item -LiteralPath $compilation -Recurse -Force }
-$c = Lancer 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $ici 'compiler.ps1'), '-Version', $Version, '-Sortie', $compilation, '-SansEssais')
+# (1.6.0 : le launcher compile lit le depot ou il est publie, -DepotGitHub.)
+$argsCompil = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $ici 'compiler.ps1'), '-Version', $Version, '-Sortie', $compilation, '-SansEssais')
+if ($Depot) { $argsCompil += @('-DepotGitHub', $Depot) }
+$c = Lancer 'powershell' $argsCompil
 $compile = Join-Path $compilation 'HNH Launcher.exe'
 if ($c -ne 0 -or -not (Test-Path -LiteralPath $compile)) { Arreter "compilation ratee (code $c)" }
 $exe = Join-Path $dossierRapport 'HNH Launcher.exe'
@@ -417,32 +530,92 @@ $codeN = Controle-Noms $argsNoms
 Noter ("4 bis. mots interdits (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
 if ($codeN -ne 0) { Arreter 'mots interdits dans ce qui part, ou controle illisible : rien n est ecrit sur GitHub' }
 
-# 5. La publication pour les autres PC (D7) : jamais sur GitHub.
-if ($AutresPC) {
-    $lb = Join-Path $Paquet 'VODKA\launch-banc.ps1'
-    if ((Test-Path -LiteralPath $lb) -and -not (Select-String -LiteralPath $lb -SimpleMatch 'hnh-pc.ini' -Quiet)) { Noter '   ATTENTION : launch-banc.ps1 du paquet ne lit pas encore hnh-pc.ini : les autres PC joueront en Series X (leurs fils de rendu, eux, passent par le launcher)' }
-    $temp = Join-Path $env:TEMP ("hnh-publier-" + $PID)
-    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
-    $resultat = Join-Path $dossierRapport 'publication-autres-pc.txt'
-    $pf = Plan-AutresPC $exe $temp $resultat
-    $pubs = $pf.Publications
-    $nom = $pf.Nom
-    $precedente = $pf.Precedente
-    $a = @($pf.Arguments)
-    Verifier-Exe 'avant la publication pour les autres PC'
-    $pr = Start-Process -FilePath $exe -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -Wait -PassThru -WindowStyle Hidden
-    $texte = if (Test-Path -LiteralPath $resultat) { (Get-Content -LiteralPath $resultat -Raw) } else { '' }
-    if ($pr.ExitCode -ne 0) { Arreter ("publication pour les autres PC ratee (code " + $pr.ExitCode + ') : ' + $texte) }
-    $faite = Join-Path $temp ('HNH-Setup\paquet\' + $nom)
-    if (-not (Test-Path -LiteralPath (Join-Path $faite 'hnh-publication.json'))) { Arreter "publication introuvable dans $faite" }
-    $codeN = Controle-Noms @('--paquet', $faite)
-    Noter ("5. avant la copie : mots interdits dans la publication (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
-    if ($codeN -ne 0) { Arreter "mots interdits dans la publication pour les autres PC, ou controle illisible : rien n'est copie dans $pubs" }
-    New-Item -ItemType Directory -Force $pubs | Out-Null
-    $c = Lancer 'robocopy' @($faite, (Join-Path $pubs $nom), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -Muet
-    if ($c -ge 8) { Arreter "copie de la publication : robocopy code $c" }
-    Remove-Item -LiteralPath $temp -Recurse -Force
-    Noter ("5. publication pour les autres PC : $nom (precedente : " + $(if ($precedente) { $precedente } else { 'aucune' }) + ") dans $pubs ; " + $texte.Trim())
+# 5. La publication du build (1.6.0, decision I : elle ne part que sur GitHub ; aucun PC ne la sert) : celle de
+# -Publication, sinon celle deja faite pour cet exe (reprise), sinon une nouvelle, rangee dans
+# maj-hnh\publications-github apres le controle des fichiers "partage" et des mots interdits.
+if ($AutresPC) { Noter "5. -AutresPC n'a plus d'effet (decision I : ce PC ne donne plus rien a un autre PC) : la publication du build se fait avec -GitHub et ne part que sur GitHub" }
+$pubGitHub = ''
+if ($GitHub -and $Publication) {
+    $pubGitHub = [IO.Path]::GetFullPath($Publication).TrimEnd('\')
+    Noter "5. publication du build : $pubGitHub (-Publication)"
+} elseif ($GitHub -and -not $essai) {
+    $pubGitHub = Publication-Pour $shaExe
+    if ($pubGitHub) { Noter ("5. publication du build : " + (Split-Path -Leaf $pubGitHub) + ", deja faite pour cet exe (reprise) : $pubGitHub") }
+    else {
+        $lb = Join-Path $Paquet 'VODKA\launch-banc.ps1'
+        if ((Test-Path -LiteralPath $lb) -and -not (Select-String -LiteralPath $lb -SimpleMatch 'hnh-pc.ini' -Quiet)) { Noter '   ATTENTION : launch-banc.ps1 du paquet ne lit pas encore hnh-pc.ini : les autres PC joueront en Series X (leurs fils de rendu, eux, passent par le launcher)' }
+        $temp = Join-Path $env:TEMP ("hnh-publier-" + $PID)
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+        $resultat = Join-Path $dossierRapport 'publication.txt'
+        $pf = Plan-Publication $exe $temp $resultat
+        $pubs = $pf.Publications
+        $nom = $pf.Nom
+        $precedente = $pf.Precedente
+        $a = @($pf.Arguments)
+        Verifier-Exe 'avant la publication du build'
+        $pr = Start-Process -FilePath $exe -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -Wait -PassThru -WindowStyle Hidden
+        $texte = if (Test-Path -LiteralPath $resultat) { (Get-Content -LiteralPath $resultat -Raw) } else { '' }
+        if ($pr.ExitCode -ne 0) { Arreter ("publication du build ratee (code " + $pr.ExitCode + ') : ' + $texte) }
+        $faite = Join-Path $temp ('HNH-Setup\paquet\' + $nom)
+        if (-not (Test-Path -LiteralPath (Join-Path $faite 'hnh-publication.json'))) { Arreter "publication introuvable dans $faite" }
+        $mFaite = Lire-Manifeste $faite
+        $nPartage = Controle-Partage $mFaite (Manifeste-Precedent $mFaite $faite "rien n'est range dans $pubs") "rien n'est range dans $pubs"
+        Noter ('5. fichiers "partage" (tires du jeu, runtime Visual C++) : ' + $nPartage + $(if ($precedente) { ", inchanges depuis $precedente" } else { ' (premiere publication)' }))
+        $codeN = Controle-Noms @('--paquet', $faite)
+        Noter ("5. avant la copie : mots interdits dans la publication (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
+        if ($codeN -ne 0) { Arreter "mots interdits dans la publication, ou controle illisible : rien n'est range dans $pubs" }
+        New-Item -ItemType Directory -Force $pubs | Out-Null
+        $c = Lancer 'robocopy' @($faite, (Join-Path $pubs $nom), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -Muet
+        if ($c -ge 8) { Arreter "copie de la publication : robocopy code $c" }
+        Remove-Item -LiteralPath $temp -Recurse -Force
+        $pubGitHub = Join-Path $pubs $nom
+        Noter ("5. publication du build : $nom (precedente : " + $(if ($precedente) { $precedente } else { 'aucune' }) + ") dans $pubs ; " + $texte.Trim())
+    }
+}
+
+# 5 bis (1.6.0). Avant tout envoi : la publication que porte la release. Son launcher est l'exe audite de ce passage ;
+# ses fichiers "partage" n'ont pas change ; ses contenus "depot" (les seuls qui partent, nommes par leur SHA-256) sont
+# relus un a un ; l'audit et les mots interdits passent dessus.
+$actifs = @()
+if ($pubGitHub) {
+    $mGh = Lire-Manifeste $pubGitHub
+    if ($null -eq $mGh) { Arreter "pas de publication (hnh-publication.json) dans $pubGitHub : rien n'est envoye" }
+    $manifesteGh = Join-Path $pubGitHub 'hnh-publication.json'
+    $sigGh = Join-Path $pubGitHub 'hnh-publication.sig'
+    if (-not (Test-Path -LiteralPath $sigGh)) { Arreter "publication sans signature (hnh-publication.sig) : $pubGitHub ; rien n'est envoye" }
+    $lGh = Launcher-De $mGh
+    if (-not $lGh -or [string]$lGh.sha256 -ne $shaExe -or (Source-De $lGh) -ne 'depot') { Arreter ("le launcher de la publication " + [string]$mGh.version + " n'est pas l'exe audite de ce passage (sha256 $shaExe) : rien n'est envoye") }
+    $nPartageGh = Controle-Partage $mGh (Manifeste-Precedent $mGh $pubGitHub "rien n'est envoye") "rien n'est envoye"
+    $vus = @{}
+    $liste = New-Object System.Collections.Generic.List[object]
+    foreach ($f in @($mGh.fichiers)) {
+        if ((Source-De $f) -ne 'depot') { continue }
+        $sha = [string]$f.sha256
+        if ($sha -cnotmatch '^[0-9a-f]{64}$') { Arreter ('empreinte illisible dans le manifeste : ' + $f.chemin + " ; rien n'est envoye") }
+        if ($vus.ContainsKey($sha)) { continue }
+        $vus[$sha] = $true
+        $cf = Join-Path $pubGitHub $sha
+        if (-not (Test-Path -LiteralPath $cf)) { Arreter ('contenu absent de la publication : ' + $f.chemin + " ($sha) ; rien n'est envoye") }
+        $t = (Get-Item -LiteralPath $cf).Length
+        $h = (Get-FileHash -LiteralPath $cf -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($t -ne [long]$f.taille -or $h -ne $sha) { Arreter ('contenu abime dans la publication : ' + $f.chemin + " ; rien n'est envoye") }
+        $liste.Add([pscustomobject]@{ Nom = $sha; Fichier = $cf; Taille = [long]$t; Quoi = [string]$f.chemin })
+    }
+    $actifs = $liste.ToArray()      # (@($liste) echoue sous PowerShell 5.1 : "Les types des arguments ne correspondent pas")
+    $gpl = @(@($mGh.fichiers) | Where-Object { (Source-De $_) -eq 'depot' -and [string]$_.chemin -match '(?i)(^|/)vodka\.exe$' })
+    if ($gpl.Count -gt 0 -and -not $Sources) { Arreter "vodka.exe (GPL-3.0) part dans la release : son code source correspondant doit partir avec lui (plan D7), -Sources <archive .zip> ; rien n'est envoye" }
+    $argsAudit = @('-3', '-I', '-X', 'utf8', $audit, '--publication', $pubGitHub, '--json', (Join-Path $dossierRapport 'audit-publication.json'))
+    if ($Sources) {
+        if (-not (Test-Path -LiteralPath $Sources) -or [IO.Path]::GetExtension($Sources) -ine '.zip') { Arreter "-Sources : une archive .zip qui existe : $Sources" }
+        $argsAudit += @('--sources', $Sources)
+    }
+    $codeP = Lancer 'py' $argsAudit
+    Noter ("5 bis. audit de la publication " + [string]$mGh.version + $(if ($Sources) { ' et du code source' } else { '' }) + " : code $codeP (rapport audit-publication.json)")
+    if ($codeP -ne 0) { Arreter 'l audit bloque un contenu de la publication : rien n est ecrit sur GitHub' }
+    $codeN = Controle-Noms @('--paquet', $pubGitHub)
+    Noter ("5 bis. mots interdits dans la publication (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
+    if ($codeN -ne 0) { Arreter 'mots interdits dans la publication, ou controle illisible : rien n est ecrit sur GitHub' }
+    Noter ("5 bis. publication " + [string]$mGh.version + " : " + $actifs.Count + ' contenu(s) "depot" pour la release, ' + (($actifs | Measure-Object -Property Taille -Sum).Sum) + ' octets ; fichiers "partage" : ' + $nPartageGh + ' (jamais sur GitHub)')
 }
 
 # La release telle que GitHub la voit : $null si elle n'existe pas ; arret si gh ne repond pas.
@@ -460,7 +633,7 @@ function Lire-Release([string]$tag) {
 # deja faite (un passage arrete plus tot) est sautee : main, puis le tag, puis la release, puis refs/hnh/publie.
 if ($GitHub) {
     $tag = 'v' + $Version
-    $script:reprise = 'la meme commande' + $(if ($AutresPC) { ' sans -AutresPC (la publication pour les autres PC est faite)' } else { '' }) + " : elle reprend ou elle en etait (main, puis le tag $tag, puis la release, puis refs/hnh/publie), sans second commit sur main"
+    $script:reprise = "la meme commande : elle reprend ou elle en etait (la publication deja faite pour cet exe, main, puis le tag $tag, puis la release, puis refs/hnh/publie), sans second commit sur main"
     if ($mainDejaLa) { Noter "6a. main : l'instantane de v$Version y est deja : rien a pousser" }
     else {
         $c = Git-Reseau push $url ($instantane + ':refs/heads/main')
@@ -474,7 +647,48 @@ if ($GitHub) {
         Noter "6b. tag $tag pousse"
     }
     $rel = Lire-Release $tag
-    if ($null -eq $rel) {
+    if ($pubGitHub) {
+        # (1.6.0) La release porte la publication : creee en brouillon, ses fichiers un a un (le manifeste en dernier),
+        # tout relu sur GitHub, puis publiee. Un fichier deja la avec la bonne taille (passage arrete plus tot) reste.
+        $attendus = New-Object System.Collections.Generic.List[object]
+        foreach ($x in $actifs) { $attendus.Add($x) }
+        if ($Sources) { $attendus.Add([pscustomobject]@{ Nom = [IO.Path]::GetFileName($Sources).Replace(' ', '.'); Fichier = $Sources; Taille = (Get-Item -LiteralPath $Sources).Length; Quoi = 'code source de vodka.exe' }) }
+        $attendus.Add([pscustomobject]@{ Nom = 'HNH.Launcher.exe'; Fichier = $exe; Taille = [long]$tailleExe; Quoi = 'HNH Launcher.exe' })
+        $attendus.Add([pscustomobject]@{ Nom = 'hnh-publication.sig'; Fichier = $sigGh; Taille = (Get-Item -LiteralPath $sigGh).Length; Quoi = 'signature' })
+        $attendus.Add([pscustomobject]@{ Nom = 'hnh-publication.json'; Fichier = $manifesteGh; Taille = (Get-Item -LiteralPath $manifesteGh).Length; Quoi = 'manifeste' })
+        if ($null -eq $rel) {
+            $c = Lancer $Gh @('release', 'create', $tag, '--repo', $Depot, '--title', ('HNH Launcher ' + $Version), '--notes-file', $notes, '--verify-tag', '--draft')
+            if ($c -ne 0) { Arreter "gh release create a echoue (code $c) : main et le tag $tag sont sur GitHub" }
+            Noter "6c. release $tag creee en brouillon : elle n'est publiee qu'avec tous ses fichiers"
+            $rel = Lire-Release $tag
+            if ($null -eq $rel) { Arreter "la release $tag est introuvable juste apres sa creation" }
+        }
+        $publiee = -not $rel.isDraft
+        $deja = @{}
+        foreach ($as in @($rel.assets)) { if ($as -and ($null -eq $as.state -or $as.state -eq 'uploaded')) { $deja[[string]$as.name] = [long]$as.size } }
+        $envoyes = 0
+        foreach ($x in $attendus) {
+            if ($deja.ContainsKey($x.Nom) -and $deja[$x.Nom] -eq [long]$x.Taille) { continue }
+            if ($publiee) { Arreter ("la release $tag est deja publiee sans " + $x.Nom + " (" + $x.Quoi + ") ou avec une autre taille : rien n'est remplace sur une release publiee") }
+            if ($x.Nom -eq 'HNH.Launcher.exe') { Verifier-Exe 'juste avant gh release upload' }
+            $spec = $x.Fichier + $(if ($x.Nom -eq 'HNH.Launcher.exe') { '#HNH Launcher.exe' } else { '' })
+            $c = Lancer $Gh @('release', 'upload', $tag, $spec, '--repo', $Depot, '--clobber') -Muet
+            if ($c -ne 0) { Arreter ("gh release upload a echoue (code $c) pour " + $x.Nom + ' (' + $x.Quoi + ') : ' + (Masquer ((@($script:Erreurs) + @($script:Sortie)) -join ' ')) + " ; la release $tag reste en brouillon") }
+            $envoyes++
+        }
+        $rel = Lire-Release $tag
+        if ($null -eq $rel) { Arreter "la release $tag a disparu pendant l'envoi" }
+        $vusGh = @{}
+        foreach ($as in @($rel.assets)) { if ($as -and ($null -eq $as.state -or $as.state -eq 'uploaded')) { $vusGh[[string]$as.name] = [long]$as.size } }
+        $manquent = @($attendus | Where-Object { -not ($vusGh.ContainsKey($_.Nom) -and $vusGh[$_.Nom] -eq [long]$_.Taille) })
+        if ($manquent.Count -gt 0) { Arreter ("la release $tag n'a pas tous ses fichiers sur GitHub (" + (($manquent | Select-Object -First 3 | ForEach-Object { $_.Nom }) -join ', ') + ") : elle reste en brouillon") }
+        Noter ("6c. release ${tag} : " + $attendus.Count + ' fichiers sur GitHub (' + $envoyes + ' envoye(s) par ce passage) : ' + $actifs.Count + ' contenus de la publication ' + [string]$mGh.version + ', HNH.Launcher.exe (sha256 ' + $shaExe + '), signature, manifeste' + $(if ($Sources) { ', code source' } else { '' }))
+        if ($rel.isDraft) {
+            $c = Lancer $Gh @('release', 'edit', $tag, '--repo', $Depot, '--draft=false')
+            if ($c -ne 0) { Arreter "gh release edit --draft=false a echoue (code $c) : la release $tag reste en brouillon, avec tous ses fichiers" }
+            Noter "6c. release $tag publiee"
+        }
+    } elseif ($null -eq $rel) {
         Verifier-Exe 'juste avant gh release create'
         $c = Lancer $Gh @('release', 'create', $tag, ($exe + '#HNH Launcher.exe'), '--repo', $Depot, '--title', ('HNH Launcher ' + $Version), '--notes-file', $notes, '--verify-tag')
         if ($c -ne 0) { Arreter "gh release create a echoue (code $c) : main et le tag $tag sont sur GitHub" }
@@ -501,4 +715,5 @@ if ($GitHub) {
     Noter "6. GitHub : instantane $instantane sur main, tag $tag, release : $($rel.url) ; refs/hnh/publie a jour"
 } else { Noter '6. GitHub : rien (sans -GitHub)' }
 Noter "Fait. Rapport : $dossierRapport"
+Remettre-Environnement
 exit 0

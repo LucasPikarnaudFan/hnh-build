@@ -6,8 +6,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -277,6 +279,87 @@ namespace Hnh
             return "Cartes de version (page « Installation et mises à jour ») : marche-a-la-main=" + marche + " ; carte-equipe=" + (equipe ? "oui" : "non");
         }
 
+        // (1.5.3, décision I) Avec "partage_auto": true dans les réglages (essais.ps1 l'y écrit), le démarrage du
+        // launcher ne lance aucun partage : aucun port en écoute par ce processus (TCP en écoute, UDP lié ; IPv4 et
+        // IPv6), aucune carte ni aucun texte du partage sur l'accueil, « Installation et mises à jour » et
+        // « Téléchargement ». Rien n'est dessiné : les textes des pages sont lus. Rend la ligne de controle-textes.txt
+        // et compte les défauts.
+        static readonly string[] MotsDuPartage = { "Partager", "Partage en marche", "PC qui partage", "Radmin", "Chercher les PC", "Changer le code", "Code affiché" };
+
+        static string PartageDecisionI(VuePrincipale vue, Etat e, ref int defauts)
+        {
+            bool auto = e.Reglages.PartageAuto;
+            if (EntrePc.Permis) { defauts++; return "Partage-1.5.3 : INTERRUPTEUR OUVERT (EntrePc.Permis) : rien n'est essayé, pour n'ouvrir aucun port"; }
+            Task t = vue.PartagerAuDemarrage();
+            bool lance = e.Partage != null || !t.IsCompleted;
+            int tcp, udp;
+            Ecoutes.DeCeProcessus(out tcp, out udp);
+            var vus = new List<string>();
+            foreach (int page in new[] { 0, 1, VuePrincipale.PageTelechargementNo })
+            {
+                vue.Dire("", "Accent");
+                vue.FermerQuestion();
+                vue.Aller(page);
+                Format f = Formats[0];
+                vue.Measure(new Size(f.Largeur, f.Hauteur));
+                vue.Arrange(new Rect(0, 0, f.Largeur, f.Hauteur));
+                vue.UpdateLayout();
+                Vider();
+                vue.UpdateLayout();
+                foreach (string texte in Descendants(vue).OfType<TextBlock>().Select(x => x.Text ?? "").Distinct())
+                    foreach (string mot in MotsDuPartage)
+                        if (texte.IndexOf(mot, StringComparison.OrdinalIgnoreCase) >= 0) vus.Add("page " + page + " : « " + mot + " » dans « " + (texte.Length > 80 ? texte.Substring(0, 80) + "…" : texte) + " »");
+            }
+            if (!auto || lance || tcp + udp > 0 || vus.Count > 0) defauts++;
+            return "Partage-1.5.3 : partage_auto=" + (auto ? "oui" : "non") + " ; lance=" + (lance ? "OUI" : "non") + " ; ports-ecoute=" + (tcp + udp) + " (tcp " + tcp + ", udp " + udp + ") ; textes-partage="
+                + (vus.Count == 0 ? "aucun" : string.Join(" | ", vus));
+        }
+
+        // Les ports de ce processus : TCP en écoute et UDP liés (GetExtendedTcpTable, GetExtendedUdpTable).
+        static class Ecoutes
+        {
+            [DllImport("iphlpapi.dll")]
+            static extern uint GetExtendedTcpTable(IntPtr table, ref int taille, bool trie, int af, int classe, uint reserve);
+            [DllImport("iphlpapi.dll")]
+            static extern uint GetExtendedUdpTable(IntPtr table, ref int taille, bool trie, int af, int classe, uint reserve);
+            const int Ipv4 = 2, Ipv6 = 23, TcpEcoutePid = 3, UdpPid = 1;
+
+            public static void DeCeProcessus(out int tcp, out int udp)
+            {
+                int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+                tcp = Compter(true, Ipv4, pid) + Compter(true, Ipv6, pid);
+                udp = Compter(false, Ipv4, pid) + Compter(false, Ipv6, pid);
+            }
+
+            // Une table : le nombre de lignes (4 octets), puis les lignes. TCP IPv4 : 24 octets, le processus à +20 ;
+            // TCP IPv6 : 56, à +52 ; UDP IPv4 : 12, à +8 ; UDP IPv6 : 28, à +24.
+            static int Compter(bool estTcp, int af, int pid)
+            {
+                for (int essai = 0; essai < 3; essai++)
+                {
+                    int taille = 0;
+                    if (estTcp) GetExtendedTcpTable(IntPtr.Zero, ref taille, false, af, TcpEcoutePid, 0);
+                    else GetExtendedUdpTable(IntPtr.Zero, ref taille, false, af, UdpPid, 0);
+                    taille += 4096;
+                    IntPtr t = Marshal.AllocHGlobal(taille);
+                    try
+                    {
+                        uint r = estTcp ? GetExtendedTcpTable(t, ref taille, false, af, TcpEcoutePid, 0) : GetExtendedUdpTable(t, ref taille, false, af, UdpPid, 0);
+                        if (r == 122) continue;   // (la table a grandi entre-temps)
+                        if (r != 0) throw new InvalidOperationException("table des ports illisible (code " + r + ")");
+                        int n = Marshal.ReadInt32(t), ligne, ou;
+                        if (estTcp) { ligne = af == Ipv4 ? 24 : 56; ou = af == Ipv4 ? 20 : 52; }
+                        else { ligne = af == Ipv4 ? 12 : 28; ou = af == Ipv4 ? 8 : 24; }
+                        int c = 0;
+                        for (int i = 0; i < n; i++) if (Marshal.ReadInt32(t, 4 + i * ligne + ou) == pid) c++;
+                        return c;
+                    }
+                    finally { Marshal.FreeHGlobal(t); }
+                }
+                throw new InvalidOperationException("table des ports illisible");
+            }
+        }
+
         // Rend le nombre de textes coupés trouvés (0 : tout est lisible).
         public static int Faire(string dossier, Arguments a)
         {
@@ -467,6 +550,13 @@ namespace Hnh
                     }
                 }
             }
+            // (1.5.3, décision I : après les scènes, pour que leurs images ne changent pas.)
+            string lignePartage = null;
+            if (!autrePc && !a.A("vodka"))
+            {
+                try { lignePartage = PartageDecisionI(vue, e, ref total); }
+                catch (Exception x) { Journal.Erreur("Aperçus : partage (décision I)", x); lignePartage = "Partage-1.5.3 : NON CONTRÔLÉ : " + x.Message; total++; }
+            }
             // (P4, revue 68 : après les scènes, pour que leurs images ne changent pas.)
             string ligneCartes = null;
             if (autrePc || a.A("vodka"))
@@ -476,6 +566,7 @@ namespace Hnh
             }
             compte.AppendLine();
             if (ligneCartes != null) compte.AppendLine(ligneCartes);
+            if (lignePartage != null) compte.AppendLine(lignePartage);
             compte.AppendLine(ligneAmbiance);
             compte.AppendLine("Total : " + total + " défaut(s).");
             File.WriteAllText(Path.Combine(dossier, "controle-textes.txt"), compte.ToString(), new UTF8Encoding(true));

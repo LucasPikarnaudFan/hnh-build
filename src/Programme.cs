@@ -9,6 +9,7 @@
 //   ... --sans-fenetre                                   le démarrage ordinaire, sans fenêtre (mise à jour du launcher comprise)
 //   ... --essai <dossier> / --essai-vodka <dossier> / --apercus <dossier> / --pont <operation>      essais (voir compiler.ps1 et essais.ps1)
 //   ... --essai-depot <dossier> [--modele-vodka <dossier>]               essais des mises à jour par le dépôt (sans réseau)
+//   ... --essai-moteur-github <dossier> [--runtimes <dossier VODKA>]    (1.6.0) essais du moteur GitHub contre un faux GitHub sur 127.0.0.1
 // Options communes : --installation <dossier>, --source <dossier>, --donnees <dossier> (où le
 // launcher range ses propres réglages et son journal), --exe-materiel <programme>, --resultat <fichier>.
 using System;
@@ -62,7 +63,7 @@ namespace Hnh
         static int Main(string[] args)
         {
             var a = new Arguments(args);
-            bool essai = a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("apercus");
+            bool essai = a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github") || a.A("apercus");
             bool sansFenetre = essai || a.A("sans-fenetre") || a.A("preparer-source") || a.A("diagnostic") || a.A("rapport") || a.A("pont") || a.A("preparer-setup") || a.A("installer-jeu")
                 || Environment.GetEnvironmentVariable("HNH_LAUNCHER_SANS_FENETRE") == "1";
             travailSansFenetre = sansFenetre;
@@ -73,9 +74,9 @@ namespace Hnh
                 if (sansFenetre) Natif.SansBoitesDErreur();
                 AppDomain.CurrentDomain.UnhandledException += NonTraitee;
 
-                if (a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka"))
+                if (a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github"))
                 {
-                    string d = Chemins.Propre(a.Valeur(a.A("essai") ? "essai" : a.A("essai-copie") ? "essai-copie" : a.A("essai-depot") ? "essai-depot" : a.A("essai-vodka") ? "essai-vodka" : "essai-installation"));
+                    string d = Chemins.Propre(a.Valeur(a.A("essai") ? "essai" : a.A("essai-copie") ? "essai-copie" : a.A("essai-depot") ? "essai-depot" : a.A("essai-vodka") ? "essai-vodka" : a.A("essai-moteur-github") ? "essai-moteur-github" : "essai-installation"));
                     if (d.IndexOf("hnh-launcher-essai", StringComparison.OrdinalIgnoreCase) < 0) return 90;   // jamais ailleurs que dans un dossier d'essai
                     Directory.CreateDirectory(d);
                     // Tout ce que l'essai écrit reste dans son dossier.
@@ -86,9 +87,13 @@ namespace Hnh
                     Environment.SetEnvironmentVariable("HNH_LAUNCHER_SANS_FENETRE", "1");
                     if (Chemins.DonneesForcees == null) Chemins.DonneesForcees = Path.Combine(d, "donnees");
                     Journal.Initialiser(Path.Combine(Chemins.DonneesAppli, "journal"));
+                    // (1.5.3, décision I : le partage dort dans le launcher ; ses essais le font encore tourner, en boucle
+                    // locale, dans ce processus d'essai seulement. Les aperçus, eux, voient le launcher tel quel.)
+                    EntrePc.PermisEssai = true;
                     if (a.A("essai-depot")) return EssaisDepot.Lancer(d, a);
                     if (a.A("essai-installation")) return EssaisInstallation.Lancer(d, a);
                     if (a.A("essai-vodka")) return EssaisVodka.Lancer(d, a);
+                    if (a.A("essai-moteur-github")) return EssaiMoteurGitHub.Lancer(d, a);
                     return a.A("essai") ? Essais.Lancer(d, a) : Essais.CopieTuee(d, a);
                 }
 

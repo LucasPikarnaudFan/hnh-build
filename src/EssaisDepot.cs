@@ -446,15 +446,19 @@ namespace Hnh
                 using (var pris = new ManualResetEventSlim())
                 using (var lacher = new ManualResetEventSlim())
                 {
-                    var autre = new Thread(() => { using (VerrouMaj v = VerrouMaj.Prendre()) { pris.Set(); lacher.Wait(15000); } });
+                    var autre = new Thread(() => { using (VerrouMaj v = VerrouMaj.Prendre(installe)) { pris.Set(); lacher.Wait(15000); } });
                     autre.Start();
                     pris.Wait(15000);
                     occupe = MajDepot.RetourArriere(installe);
                     BilanTelechargement to = MajDepot.Telecharger(ro2.Plan, new DepotDossier(depot2), installe, null, CancellationToken.None);
+                    // (1.6.0 : un verrou par dossier d'installation ; un autre dossier ne l'attend pas.)
+                    bool autreDossierLibre;
+                    using (VerrouMaj v2 = VerrouMaj.Prendre(Path.Combine(d, "autre-installation"))) autreDossierLibre = v2 != null;
                     lacher.Set();
                     autre.Join(15000);
-                    Verif("une autre mise à jour en cours (autre launcher) : retour arrière et téléchargement refusés, rien changé",
-                        occupe == VerrouMaj.Occupe && to.Message == VerrouMaj.Occupe && !to.Reussi && Etat(installe) == etatV4, occupe);
+                    Verif("une autre mise à jour en cours (autre launcher) : retour arrière et téléchargement refusés, rien changé ; un autre dossier d'installation n'attend pas",
+                        occupe == VerrouMaj.Occupe && to.Message == VerrouMaj.Occupe && !to.Reussi && Etat(installe) == etatV4 && autreDossierLibre
+                        && VerrouMaj.Nom(installe) == VerrouMaj.Nom(installe.ToUpperInvariant() + "\\") && VerrouMaj.Nom(installe) != VerrouMaj.Nom(Path.Combine(d, "autre-installation")), occupe);
                 }
 
                 string depotMin = Path.Combine(d, "depot-launcher-min");
