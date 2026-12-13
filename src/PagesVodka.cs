@@ -30,15 +30,29 @@ namespace Hnh
         {
             EtatVodka ev = E.Vodka;
             var choix = new List<string[]>();
+            // (1.6.1, consigne du joueur du 13 déc.) Trois noms, une ligne chacun : « HNH build », « VODKA », « Build d'avant ».
             foreach (PaquetVodka p in ev.Paquets)
-                choix.Add(new[] { p.Cle, p.Nom, p.Pret ? p.Version : "incomplet : il manque " + string.Join(", ", p.Manques) });
+            {
+                BuildDuJeu bj = Vodka.BuildDe(p);
+                bool deux = ev.Paquets.Count(x => Vodka.BuildDe(x) == bj) > 1;
+                choix.Add(new[] { p.Cle, bj.Nom + (deux ? " (" + p.Nom + ")" : ""), p.Pret ? bj.Ligne + (p.Commit.Length > 0 ? " " + p.Version + "." : "") : "incomplet : il manque " + string.Join(", ", p.Manques) });
+            }
             if (ev.Secours)
-                choix.Add(new[] { Vodka.Secours, "Secours : l'ancienne base", (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ", d'avant VODKA (outil\\victory.exe)" });
+                choix.Add(new[] { Vodka.Secours, Builds.Avant.Nom, Builds.Avant.Ligne + " (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ", outil\\victory.exe)" });
             var carte = Ui.Carte(Ui.Section("Version du jeu"));
             var c = (StackPanel)carte.Child;
             if (ev.Repli.Length > 0) c.Children.Add(Ui.Puce("Alerte", ev.Repli));
             c.Children.Add(Choix("Le jeu se lance avec", "basejeu", ev.Base, Math.Max(1, Math.Min(3, choix.Count)), actif, v => ChoisirBase(v), choix.ToArray()));
             c.Children.Add(Ui.Note(NoteBase(ev)));
+            // (1.6.1) « VODKA » pas encore sur ce PC : un clic le télécharge depuis GitHub, à côté de HNH build ; une fois là, le
+            // même bouton le met à jour. Jamais sur le PC du banc (MajParGitHubIci).
+            if (MajParGitHubIci)
+            {
+                bool la = ev.Paquets.Any(x => x.Cle == "vodka-officiel");
+                c.Children.Add(Ui.Note(la ? "« VODKA » est sur ce PC, à côté de HNH build. Ses mises à jour viennent de GitHub par ce bouton."
+                    : "« VODKA » n'est pas encore sur ce PC : un clic le télécharge depuis GitHub, à côté de HNH build. Le jeu, les sauvegardes et les réglages des autres builds ne sont pas touchés."));
+                c.Children.Add(Ui.RangeeCentree(Ui.Bouton(la ? "Mettre à jour « VODKA »" : "Télécharger « VODKA »", () => Agir(() => TelechargerAutreBuild(Builds.Vodka)), null, actif && !buildEnCours)));
+            }
             return carte;
         }
 

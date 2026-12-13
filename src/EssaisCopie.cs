@@ -674,7 +674,8 @@ namespace Hnh
         // donnée par --cle-essai. Écrit son résultat (« REUSSI » ou « ECHEC », l'état, la version en place, le launcher).
         public static int ClientMaj(string d, Arguments a)
         {
-            Signatures.ClesEssai = Signatures.LireCles(a.Valeur("cle-essai") + "\r\n");
+            // (Sans --cle-essai : les clés de confiance compilées, celles des vraies publications.)
+            if (a.Valeur("cle-essai").Length > 0) Signatures.ClesEssai = Signatures.LireCles(a.Valeur("cle-essai") + "\r\n");
             string racine = a.Valeur("racine");
             ISourceDepot source;
             if (a.Valeur("depot-dossier").Length > 0) source = new DepotDossier(a.Valeur("depot-dossier"));

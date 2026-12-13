@@ -242,6 +242,7 @@ namespace Hnh
             public readonly ConcurrentDictionary<string, int> Abimer = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
             public readonly ConcurrentDictionary<string, byte[]> Officiels = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
             public readonly ConcurrentDictionary<string, string> Redirections = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+            public readonly ConcurrentDictionary<string, byte[]> Autres = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);   // (1.6.1) les manifestes des autres builds
             public int Limiter;
             public int LentMs;
             public int AuthStockage, AuthSite, Sondages;
@@ -255,6 +256,7 @@ namespace Hnh
                 var l = new List<string>();
                 if (!SansManifeste) l.Add(ManifestePublication.NomFichier);
                 l.Add(ManifestePublication.NomSignature);
+                l.AddRange(Autres.Keys.OrderBy(x => x, StringComparer.Ordinal));
                 l.AddRange(Contenus.Keys.OrderBy(x => x, StringComparer.Ordinal));
                 return l;
             }
@@ -264,6 +266,7 @@ namespace Hnh
                 if (nom == ManifestePublication.NomFichier) return SansManifeste ? null : Manifeste;
                 if (nom == ManifestePublication.NomSignature) return Signature;
                 byte[] d;
+                if (Autres.TryGetValue(nom, out d)) return d;
                 return Contenus.TryGetValue(nom, out d) ? d : null;
             }
 
@@ -646,24 +649,64 @@ namespace Hnh
                     string paquet = Path.Combine(d, "paquet-prepa");
                     File.Copy(amd, Path.Combine(Directory.CreateDirectory(Path.Combine(paquet, "outil", "vodka", "fsr")).FullName, "amd_fidelityfx_loader_dx12.dll"), true);
                     File.Copy(Path.Combine(runtimes, "fsr", "LICENSE.md"), Path.Combine(paquet, "outil", "vodka", "fsr", "LICENSE.md"), true);
-                    Directory.CreateDirectory(Path.Combine(paquet, "outil", "vodka", "shader-replace"));
-                    File.WriteAllText(Path.Combine(paquet, "outil", "vodka", "shader-replace", "a.hlsl"), "// main\n");
-                    File.WriteAllText(Path.Combine(paquet, "outil", "vodka", "shader-replace", "b.hlsl"), "// traduit\n");
+                    string sr = Path.Combine(paquet, "outil", "vodka", "shader-replace");
+                    Directory.CreateDirectory(sr);
+                    File.WriteAllText(Path.Combine(sr, "b.hlsl"), "// traduit\n");
                     File.Copy(Chemins.Exe, Path.Combine(paquet, Appli.NomExe), true);
-                    BilanPublication bp = Publication.Preparer(new OptionsPublication
+                    // (1.6.1, règle 33) Un vrai shader de la release officielle de VODKA (lu dans <runtimes>\shader-replace), le runtime
+                    // Visual C++ de Windows (signé par Microsoft) et sa notice.
+                    Func<string, string> sha = x => { using (var h = System.Security.Cryptography.SHA256.Create()) return BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(x))).Replace("-", "").ToLowerInvariant(); };
+                    string srOff = Path.Combine(runtimes, "shader-replace");
+                    string off = Directory.Exists(srOff) ? Directory.GetFiles(srOff).OrderBy(x => new FileInfo(x).Length).FirstOrDefault(x => VodkaOfficiel.Contient(sha(x))) : null;
+                    // (1.6.1, consigne du joueur du 13 déc.) Les 3 DLL du runtime Visual C++ (celles de Visual Studio, comme le pack)
+                    // partent en « depot » quelle que soit leur signature.
+                    string redist = Setup.TrouverRedistVc();
+                    string vcSys = redist != null ? Path.Combine(redist, "vcruntime140.dll") : "";
+                    if (off != null && File.Exists(vcSys))
                     {
-                        Paquet = paquet, Sortie = Path.Combine(d, "publi-prepa", V1), Version = V1, Base = "essai", Signer = o => Signatures.Signer(o, cleA),
-                        CheminsDuPartage = new[] { "outil/vodka/shader-replace/b.hlsl" }
-                    }, CancellationToken.None);
-                    Verif("préparée", bp.Reussi, bp.Message);
-                    if (bp.Reussi)
-                    {
-                        FichierPublie fl = bp.M.Chercher("outil/vodka/fsr/amd_fidelityfx_loader_dx12.dll"), fm = bp.M.Chercher("outil/vodka/fsr/LICENSE.md");
-                        Verif("chargeur FSR et sa licence : « officiel », adresse et signataire de la table", fl.EstOfficiel && fl.Url == urlFsr && fl.Signataire == SourcesOfficielles.Amd && fm.EstOfficiel && fm.Signataire == null);
-                        Verif("b.hlsl : « partage » ; a.hlsl et le launcher : « depot »", bp.M.Chercher("outil/vodka/shader-replace/b.hlsl").EstDuPartage
-                            && bp.M.Chercher("outil/vodka/shader-replace/a.hlsl").Source == SourcesOfficielles.Depot && bp.M.Chercher(Appli.NomExe).Source == SourcesOfficielles.Depot);
-                        Verif("version du launcher notée dans le manifeste", bp.M.LauncherVersion == Appli.VersionTexte, bp.M.LauncherVersion);
+                        string nomOff = Path.GetFileName(off), cOff = "outil/vodka/shader-replace/" + nomOff;
+                        File.Copy(off, Path.Combine(sr, nomOff), true);
+                        foreach (string n in InstallUnClic.RuntimeVodka) File.Copy(Path.Combine(redist, n), Path.Combine(paquet, "outil", "vodka", n), true);
+                        string notice = Path.Combine(Directory.CreateDirectory(Path.Combine(paquet, "outil", "vodka", "licenses")).FullName, Publication.NoticeVc);
+                        File.WriteAllText(notice, "Runtime Microsoft Visual C++ (essai)\r\n");
+                        string[] tous = new[] { "outil/vodka/shader-replace/b.hlsl", cOff }.Concat(InstallUnClic.RuntimeVodka.Select(n => "outil/vodka/" + n)).ToArray();
+                        Func<string, string[], BilanPublication> preparer = (sortie, partage) => Publication.Preparer(new OptionsPublication
+                        {
+                            Paquet = paquet, Sortie = Path.Combine(d, "publi-prepa", sortie), Version = V1, Base = "essai", Signer = o => Signatures.Signer(o, cleA),
+                            CheminsDuPartage = partage
+                        }, CancellationToken.None);
+                        BilanPublication bp = preparer(V1, tous);
+                        Verif("préparée", bp.Reussi, bp.Message);
+                        if (bp.Reussi)
+                        {
+                            FichierPublie fl = bp.M.Chercher("outil/vodka/fsr/amd_fidelityfx_loader_dx12.dll"), fm = bp.M.Chercher("outil/vodka/fsr/LICENSE.md");
+                            Verif("chargeur FSR et sa licence : « officiel », adresse et signataire de la table", fl.EstOfficiel && fl.Url == urlFsr && fl.Signataire == SourcesOfficielles.Amd && fm.EstOfficiel && fm.Signataire == null);
+                            Verif("b.hlsl (tiré du jeu, pas dans la release de VODKA) : « partage » ; le launcher : « depot »", bp.M.Chercher("outil/vodka/shader-replace/b.hlsl").EstDuPartage
+                                && bp.M.Chercher(Appli.NomExe).Source == SourcesOfficielles.Depot);
+                            Verif("règle 33 : " + nomOff + ", identique à la release officielle de VODKA, accepté en « depot » même rangé au partage", bp.M.Chercher(cOff).Source == SourcesOfficielles.Depot);
+                            var fvs = InstallUnClic.RuntimeVodka.Select(n => bp.M.Chercher("outil/vodka/" + n)).ToList();
+                            Verif("règle 33 : les 3 DLL du runtime Visual C++ en « depot », quelle que soit leur signature (ici « " + Authenticode.Signataire(vcSys) + " »), avec leur notice",
+                                fvs.All(x => x != null && x.Source == SourcesOfficielles.Depot && x.Signataire == null) && bp.M.Chercher("outil/vodka/licenses/" + Publication.NoticeVc) != null);
+                            Verif("version du launcher notée dans le manifeste", bp.M.LauncherVersion == Appli.VersionTexte, bp.M.LauncherVersion);
+                        }
+                        // Le même fichier modifié d'un octet : « partage » s'il est rangé au partage, refusé s'il partirait sur GitHub.
+                        byte[] octets = File.ReadAllBytes(off);
+                        octets[octets.Length - 1] ^= 1;
+                        File.WriteAllBytes(Path.Combine(sr, nomOff), octets);
+                        BilanPublication bm = preparer("modifie-partage", tous);
+                        Verif("règle 22 : le même fichier modifié reste « partage » (jamais sur GitHub)", bm.Reussi && bm.M.Chercher(cOff).EstDuPartage, bm.Message);
+                        bm = preparer("modifie-depot", new[] { "outil/vodka/shader-replace/b.hlsl" });
+                        Verif("règle 22 : le même fichier modifié, hors du partage : refusé, aucun manifeste", !bm.Reussi && bm.Refus.Count == 1 && bm.Refus[0].Contains(nomOff)
+                            && !File.Exists(Path.Combine(d, "publi-prepa", "modifie-depot", ManifestePublication.NomFichier)), string.Join(" | ", bm.Refus));
+                        File.Copy(off, Path.Combine(sr, nomOff), true);
+                        // Un .dxil qui n'est pas dans la release officielle, et le runtime Visual C++ sans sa notice : refusés.
+                        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(paquet, "outil", "vodka", "autre")).FullName, "pas-officiel.compute.dxil"), Alea(4096, 21));
+                        File.Delete(notice);
+                        bm = preparer("dxil-et-notice", tous);
+                        Verif("règle 22 : un .dxil qui n'est pas officiel est refusé ; règle 33 : Visual C++ sans sa notice refusé", !bm.Reussi && bm.Refus.Count == 2
+                            && bm.Refus.Any(r => r.Contains("pas-officiel.compute.dxil")) && bm.Refus.Any(r => r.Contains(Publication.NoticeVc)), string.Join(" | ", bm.Refus));
                     }
+                    else Verif("règle 33 (sautée : aucun shader de la release officielle de VODKA dans " + srOff + ", ou pas de runtime Visual C++ de Visual Studio)", false);
                 }
                 else Verif("préparation avec de vrais runtimes (sautée : runtimes absents)", false);
 
@@ -759,6 +802,19 @@ namespace Hnh
                 sw.Restart();
                 Leve(() => gf.Derniere(CancellationToken.None));
                 Verif("port fermé : « injoignable » en moins de 5 s", gf.Diagnostic == DiagnosticGitHub.Injoignable && sw.Elapsed.TotalSeconds < 5.5, sw.Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + " s");
+                // (1.6.1, revue de la 1.6.0, M1) Un DNS muet : la résolution ne finit jamais ; « injoignable » au bout du budget, sans
+                // aucune demande (le nom n'est jamais résolu, rien ne sort du PC).
+                var resoudre = DepotGitHub.Resoudre;
+                DepotGitHub.Resoudre = h => new System.Threading.Tasks.TaskCompletionSource<IPAddress[]>().Task;
+                try
+                {
+                    var gd = new DepotGitHub(Depot, new AdressesGitHub { Web = "https://dns-muet.essai.invalid", Api = "https://dns-muet.essai.invalid" }, () => null, () => { }) { BudgetMs = 1500 };
+                    sw.Restart();
+                    Leve(() => gd.Derniere(CancellationToken.None));
+                    Verif("1.6.1 (M1) : DNS muet : « injoignable » à la fin du budget (1,5 s), en moins de 3 s", gd.Diagnostic == DiagnosticGitHub.Injoignable && sw.Elapsed.TotalSeconds < 3 && gd.Raison.Contains("DNS"),
+                        sw.Elapsed.TotalSeconds.ToString("0.00", CultureInfo.InvariantCulture) + " s ; " + gd.Raison);
+                }
+                finally { DepotGitHub.Resoudre = resoudre; }
 
                 // ---------- Le bouton, de bout en bout ----------
                 Titre("« Télécharger le build » sur un PC vierge (dépôt public ; décisions H et I : GitHub seulement, jamais un autre PC)");
@@ -796,6 +852,20 @@ namespace Hnh
                 eb = tb.Executer(new Suivi(), CancellationToken.None);
                 Verif("« Mettre à jour » quand tout est là : aucun contenu téléchargé (le manifeste et sa signature seulement), les fichiers tirés du jeu attendent toujours",
                     eb.Etape == EtapeBuild.AJour && eb.FichiersDuPartageEnAttente == 2 && faux.Liste("stockage").Skip(vuesAJour).All(v => v.Chemin.EndsWith(ManifestePublication.NomFichier, StringComparison.Ordinal) || v.Chemin.EndsWith(ManifestePublication.NomSignature, StringComparison.Ordinal)), eb.ToString());
+
+                // (1.6.1, revue de la 1.6.0, N1) La liste des fichiers en place, illisible : la carte le dit, et « Télécharger le build »
+                // la refait sans retélécharger les fichiers déjà bons.
+                string listeN1 = Path.Combine(MajDepot.DossierMaj(racine), "installee", ManifestePublication.NomFichier);
+                File.WriteAllText(listeN1, "{ illisible", new UTF8Encoding(false));
+                eb = tb.Verifier(CancellationToken.None);
+                Verif("1.6.1 (N1) : liste des fichiers en place illisible : la carte le dit, « Télécharger le build » est proposé", eb.Etape == EtapeBuild.RienInstalle && eb.Message.Contains(TelechargementBuild.TexteListeIllisible), eb.ToString());
+                int vuesN1 = faux.Liste("stockage").Count;
+                eb = tb.Executer(new Suivi(), CancellationToken.None);
+                List<RequeteFaux> demandesN1 = faux.Liste("stockage").Skip(vuesN1).ToList();
+                Verif("1.6.1 (N1) : « Télécharger le build » refait la liste ; aucun contenu retéléchargé (les fichiers en place sont bons)",
+                    eb.Etape == EtapeBuild.AJour && eb.VersionInstallee == V1 && MajDepot.Installee(racine) != null
+                    && demandesN1.All(v => v.Chemin.EndsWith(ManifestePublication.NomFichier, StringComparison.Ordinal) || v.Chemin.EndsWith(ManifestePublication.NomSignature, StringComparison.Ordinal)),
+                    eb.ToString() + " ; demandes : " + string.Join(", ", demandesN1.Select(v => Path.GetFileName(v.Chemin))));
 
                 Titre("Version 2 : seulement ce qui change, reprise après coupure, fichier abîmé une fois");
                 Publi p2 = nouvelle(V2, 202);
@@ -943,6 +1013,33 @@ namespace Hnh
                 Verif("estimation : l'archive comptée une fois (somme de ses entrées)", e8.Etape == EtapeBuild.RienInstalle && e8.ContenusAFaire == p8.M.ContenusPourGitHub().Count + 4, e8.ContenusAFaire + " élément(s), " + Texte.Nombre(e8.OctetsAFaire) + " octets");
                 e8 = tb2.Executer(new Suivi(), CancellationToken.None);
                 Verif("installé ; D3D12Core.dll et sa licence sortis de l'archive", e8.Etape == EtapeBuild.BuildInstalleJeuAbsent && Ecarts(racine2, p8.M, f => !f.EstDuPartage).Count == 0, e8.ToString() + " ; " + Dire(Ecarts(racine2, p8.M, f => !f.EstDuPartage)));
+
+                // (1.6.1) « VODKA » : un second manifeste signé de la même release (hnh-publication-vodka.json), installé dans sa
+                // propre racine, à côté de l'installation ; HNH build (son manifeste installé) n'est pas touché.
+                Titre("1.6.1 : « VODKA », un second manifeste de la même release, installé dans sa propre racine");
+                {
+                    var pv = new Publi { M = new ManifestePublication { Version = V8, Date = "2026-12-13T02:00:00Z", Base = "VODKA 0.6.3 (essai)" } };
+                    Entree(pv, "VODKA/LISEZ-MOI.txt", Encoding.UTF8.GetBytes("VODKA, essai\r\n"));
+                    Entree(pv, "VODKA/donnees-vodka.bin", Alea(200000, 61));
+                    byte[] mv = new UTF8Encoding(false).GetBytes(pv.M.Ecrire());
+                    sc.Autres[Builds.Vodka.Manifeste] = mv;
+                    sc.Autres[Builds.Vodka.Signature] = Signatures.Signer(mv, cleA);
+                    foreach (FichierPublie f in pv.M.ContenusPourGitHub()) sc.Contenus[f.Sha256] = pv.Octets[f.Sha256];
+                    string racineV = Path.Combine(racine2, "outil", "vodka-officiel");
+                    PublicationLocale hnhAvant = MajDepot.Installee(racine2);
+                    Func<string, TelechargementBuild> moteurVodka = r => new TelechargementBuild(new OptionsBuild { BuildPourPcNeuf = true, Racine = r, RacineJeu = racine2, Build = Builds.Vodka.Cle,
+                        Depot = Depot, Adresses = adresses, EchelleAttentes = 0.01, CoupureMaxSecondes = 20, LireJeton = () => null, OublierJeton = () => { } });
+                    EtatBuild ev = moteurVodka(racineV).Executer(new Suivi(), CancellationToken.None);
+                    PublicationLocale hnhApres = MajDepot.Installee(racine2), vodkaLa = MajDepot.Installee(racineV);
+                    Verif("« VODKA » installé dans outil\\vodka-officiel, depuis " + Builds.Vodka.Manifeste, ev.VersionInstallee == V8 && vodkaLa != null && vodkaLa.M.Base.StartsWith("VODKA", StringComparison.Ordinal)
+                        && Ecarts(racineV, pv.M, f => true).Count == 0, ev.ToString());
+                    Verif("HNH build : son manifeste installé n'a pas changé", hnhAvant != null && hnhApres != null && hnhAvant.M.Version == hnhApres.M.Version && hnhApres.M.Base == hnhAvant.M.Base,
+                        (hnhApres != null ? hnhApres.M.Version + " " + hnhApres.M.Base : "rien"));
+                    sc.Autres.Clear();
+                    string racineV2 = Path.Combine(racine2, "outil", "vodka-officiel-2");
+                    EtatBuild ev2 = moteurVodka(racineV2).Executer(new Suivi(), CancellationToken.None);
+                    Verif("sans « VODKA » dans la release : rien d'installé", ev2.VersionInstallee.Length == 0 && !Directory.Exists(Path.Combine(racineV2, "VODKA")), ev2.ToString());
+                }
 
                 Titre("Un runtime officiel qui manque n'est pas une mise à jour (plan H6) : « Vérifier les fichiers » le reprend");
                 string licFsr = P(racine2, "outil/vodka/fsr/LICENSE.md");

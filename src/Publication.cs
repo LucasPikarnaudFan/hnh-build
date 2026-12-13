@@ -423,6 +423,8 @@ namespace Hnh
         public Dictionary<string, string> Fichiers;
         // (1.6.0) Les fichiers tirés du jeu (chemins dans l'installation) : « source: partage », jamais sur GitHub.
         public ICollection<string> CheminsDuPartage;
+        // (1.6.1) Le manifeste d'un autre build que HNH build (Builds) : hnh-publication-<build>.json et .sig, dans la même sortie.
+        public string NomManifeste, NomSignature;
         // (1.6.0) Ne pas marquer les runtimes connus « source: officiel » (ils viendraient tous de la release).
         public bool SansSourcesOfficielles;
     }
@@ -531,6 +533,10 @@ namespace Hnh
                     if (fp.EstLauncher) m.LauncherVersion = Installation.VersionExe(origine);
                     m.Fichiers.Add(fp);
                 }
+                // (1.6.1, règle 33) Le runtime Visual C++ part sur GitHub avec sa notice de licence de Microsoft.
+                if (m.Fichiers.Any(f => f.Source == SourcesOfficielles.Depot && Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)))
+                    && !m.Fichiers.Any(f => string.Equals(Path.GetFileName(f.Chemin), NoticeVc, StringComparison.OrdinalIgnoreCase)))
+                    b.Refus.Add("runtime Visual C++ sans sa notice de licence de Microsoft (licenses/" + NoticeVc + ") : il ne part pas sur GitHub.");
                 if (b.Refus.Count > 0) throw new InvalidOperationException(b.Refus.Count + " fichier(s) refusé(s) : aucun manifeste n'est écrit");
 
                 // 3. Le manifeste (relu avant d'être posé), puis sa signature.
@@ -538,8 +544,8 @@ namespace Hnh
                 ManifestePublication.Lire(texte);
                 byte[] octets = new UTF8Encoding(false).GetBytes(texte);
                 byte[] signature = o.Signer(octets);
-                EcrireAtomique(Path.Combine(sortie, ManifestePublication.NomFichier), octets);
-                EcrireAtomique(Path.Combine(sortie, ManifestePublication.NomSignature), signature);
+                EcrireAtomique(Path.Combine(sortie, string.IsNullOrEmpty(o.NomManifeste) ? ManifestePublication.NomFichier : o.NomManifeste), octets);
+                EcrireAtomique(Path.Combine(sortie, string.IsNullOrEmpty(o.NomSignature) ? ManifestePublication.NomSignature : o.NomSignature), signature);
                 b.M = m;
                 b.Reussi = true;
                 b.Message = "Publication " + m.Version + " prête dans " + sortie + " : " + m.Fichiers.Count + " fichiers, " + Texte.Taille(m.TailleTotale)
@@ -558,10 +564,18 @@ namespace Hnh
         // (1.6.0) D'où viendra ce contenu : un runtime connu (par son empreinte) à sa source officielle, un fichier tiré
         // du jeu avec le jeu (disque ou archive ; décision I : aucun PC ne le donne), le reste de la release. Un runtime officiel ou du Visual C++ doit porter
         // la signature Authenticode attendue, contrôlée ici sur le fichier de ce PC.
+        // (1.6.1, règle 33) Tout ce que VODKA publie lui-même part sur GitHub : un fichier identique octet pour octet à un fichier
+        // de la release officielle de VODKA (VodkaOfficiel) est « depot », même s'il est rangé parmi ceux du partage (les 163
+        // shader-replace) ; les 3 DLL du runtime Visual C++ aussi, telles quelles, avec leur notice de licence de Microsoft
+        // (VCRUNTIME-NOTICE.txt, contrôlée par Preparer). Un shader tiré du jeu qui n'est pas dans cette
+        // release (fait sur ce PC, ou modifié) reste « partage », ou est refusé s'il partirait sur GitHub (règle 22).
         static void Annoter(FichierPublie f, string origine, OptionsPublication o, BilanPublication b)
         {
             FichierOfficiel off = o.SansSourcesOfficielles ? null : SourcesOfficielles.ParSha(f.Sha256);
-            bool partage = o.CheminsDuPartage != null && o.CheminsDuPartage.Any(x => string.Equals(Manifeste.CheminSur(x), f.Chemin, StringComparison.OrdinalIgnoreCase));
+            bool deVodka = VodkaOfficiel.Contient(f.Sha256);
+            bool vc = Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)), vcAdmis = false;
+            bool partage = !deVodka && !vc && o.CheminsDuPartage != null
+                && o.CheminsDuPartage.Any(x => string.Equals(Manifeste.CheminSur(x), f.Chemin, StringComparison.OrdinalIgnoreCase));
             if (off != null && !f.EstLauncher)
             {
                 f.Source = SourcesOfficielles.Officiel;
@@ -572,10 +586,12 @@ namespace Hnh
                 f.Signataire = off.Signataire;
             }
             else if (partage && !f.EstLauncher) f.Source = SourcesOfficielles.Partage;
-            else if (Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)))
+            else if (vc)
             {
-                if (Authenticode.Verifier(origine, SourcesOfficielles.Microsoft) == null) f.Signataire = SourcesOfficielles.Microsoft;
-                else Journal.Alerte("Publication : " + f.Chemin + " n'a pas de signature Microsoft valide ; il part sans signataire attendu.");
+                // (1.6.1, consigne du joueur du 13 déc.) Les 3 DLL du runtime Visual C++ partent telles quelles, sans condition sur
+                // leur signataire (écrit dans leur notice, pour information). Aucun « signataire » dans le manifeste : ce champ ne
+                // sert qu'aux fichiers « officiel », et un launcher 1.6.0 refuserait un nom qu'il ne connaît pas.
+                vcAdmis = true;
             }
             if (f.Signataire != null && f.Source == SourcesOfficielles.Officiel)
             {
@@ -585,12 +601,19 @@ namespace Hnh
             // (Revue de la 1.6.0, M2 : le dépôt est public) Un programme ou une bibliothèque qui n'est pas à nous ne part jamais
             // sur GitHub sans bruit : hors du launcher et de vodka.exe, un .dll, .exe ou .sys « depot » (empreinte absente de
             // SourcesOfficielles.Connus, ou Visual C++ hors de la racine de VODKA) est refusé, et aucun manifeste n'est écrit.
+            // (1.6.1, règle 33) Admis aussi : un fichier de la release officielle de VODKA, et le runtime Visual C++ signé par Microsoft.
             if (f.Source == SourcesOfficielles.Depot && !f.EstLauncher && ProgrammesDeTiers.Any(ext => f.Chemin.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
-                && !string.Equals(Path.GetFileName(f.Chemin), "vodka.exe", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(Path.GetFileName(f.Chemin), "vodka.exe", StringComparison.OrdinalIgnoreCase)
+                && !deVodka && !vcAdmis)
                 b.Refus.Add(f.Chemin + " : programme ou bibliothèque d'un tiers, d'empreinte inconnue : il partirait sur GitHub (dépôt public). Ajoute son empreinte et sa source officielle à SourcesOfficielles.Connus, ou retire-le du paquet.");
+            // (1.6.1, règle 22) Un shader tiré du jeu ne part sur GitHub que s'il est celui de la release officielle de VODKA.
+            if (f.Source == SourcesOfficielles.Depot && !f.EstLauncher && !deVodka && VodkaOfficiel.EstShaderDuJeu(f.Chemin))
+                b.Refus.Add(f.Chemin + " : shader tiré du jeu qui n'est identique à aucun fichier de la release officielle de VODKA " + VodkaOfficiel.Version
+                    + " (" + VodkaOfficiel.Release + ") : il ne part jamais sur GitHub (règle 22). Range-le parmi ceux du partage, ou retire-le du paquet.");
         }
 
         static readonly string[] ProgrammesDeTiers = { ".dll", ".exe", ".sys" };
+        public const string NoticeVc = "VCRUNTIME-NOTICE.txt";
 
         // Écrit un fichier sous un nom provisoire, vidé sur le disque, puis le met en place d'un seul geste.
         public static void EcrireAtomique(string fichier, byte[] octets)

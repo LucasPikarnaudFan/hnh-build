@@ -78,6 +78,19 @@ namespace Hnh
 
         static string Sha(string f) { return Hachage.Fichier(f, null, CancellationToken.None); }
         static string P(string racine, string chemin) { return Path.Combine(racine, chemin.Replace('/', '\\')); }
+
+        // (1.6.1) Un shader de la release officielle de VODKA sur ce PC (lu seulement ; le plus petit), ou null.
+        static string ShaderOfficiel()
+        {
+            foreach (string dossier in new[] { @"C:\GTA6-PC\outil\hnh-vodka\VODKA\shader-replace", @"C:\GTA6-PC\references-copie\vodka-0.6.3\VODKA\shader-replace" })
+            {
+                if (!Directory.Exists(dossier)) continue;
+                foreach (string f in Directory.GetFiles(dossier).OrderBy(x => new FileInfo(x).Length))
+                    using (var h = System.Security.Cryptography.SHA256.Create())
+                        if (VodkaOfficiel.Contient(BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(f))).Replace("-", "").ToLowerInvariant())) return f;
+            }
+            return null;
+        }
         const long Mo = 1024 * 1024;
         const string V1 = "HNH-2026.12.12.1", V2 = "HNH-2026.12.12.2", V3 = "HNH-2026.12.12.3", V4 = "HNH-2026.12.12.4", V5 = "HNH-2026.12.12.5";
 
@@ -217,7 +230,10 @@ namespace Hnh
                 Vrai(exeReel, P(p1, Appli.NomExe));
                 Remplir(P(p1, "outil/hnh/donnees.bin"), 3 * Mo + 7, 1);
                 Remplir(P(p1, "outil/hnh/gros.bin"), 5 * Mo + 3, 2);
-                Remplir(P(p1, "outil/hnh/shader-replace/a.dxil"), 64 * 1024 + 1, 3);
+                // (1.6.1, règle 33) Un shader ne part que s'il est celui de la release officielle de VODKA : le plus petit de ce PC.
+                string shOff = ShaderOfficiel();
+                if (shOff != null) { Directory.CreateDirectory(Path.GetDirectoryName(P(p1, "outil/hnh/shader-replace/a.dxil"))); File.Copy(shOff, P(p1, "outil/hnh/shader-replace/a.dxil"), true); }
+                else Remplir(P(p1, "outil/hnh/shader-replace/a.dxil"), 64 * 1024 + 1, 3);
                 Vrai(P(p1, "outil/hnh/shader-replace/a.dxil"), P(p1, "outil/hnh/shader-replace/b.dxil"));
                 File.WriteAllBytes(P(p1, "outil/hnh/vide.txt"), new byte[0]);
                 EcrireTexte(P(p1, "outil/hnh/LISEZ-MOI.txt"), "Publication d'essai, version 1.\r\n");

@@ -59,6 +59,7 @@ namespace Hnh
         public string Source = "";
         public bool JeuPresent;
         public int FichiersDuPartageEnAttente;
+        public int FichiersDuPartageAbimes;     // (1.6.1) parmi eux, ceux qui sont là mais faux
         public int RuntimesEnAttente;              // runtimes officiels qui manquent sur ce PC (« Vérifier les fichiers » les reprend)
         public bool LauncherEnAttente;
         public string VersionLauncher = "";
@@ -82,6 +83,8 @@ namespace Hnh
         public int CoupureMaxMinutes = 15;
         public ReglagesAppli Reglages;             // (facultatif) pour noter la mise à jour du launcher, comme MajLanceur.Lancer
         public bool BuildPourPcNeuf;               // (1.6.1) le build sur un PC sans publication installée ; false : refusé (revue de la 1.6.0, B1)
+        public string Build = "";                  // (1.6.1) « » : HNH build ; « vodka », « avant » : sa publication (Builds), dans sa racine
+        public string RacineJeu;                   // (1.6.1) l'installation où est le jeu (null : Racine)
 
         // Essais seulement.
         public ISourceDepot Source;                // à la place du dépôt GitHub
@@ -185,7 +188,7 @@ namespace Hnh
             catch { return false; }
         }
 
-        bool JeuPresent() { return File.Exists(Path.Combine(racine, InstallJeu.DossierJeu, InstallJeu.NomConfig)); }
+        bool JeuPresent() { return File.Exists(Path.Combine(string.IsNullOrEmpty(o.RacineJeu) ? racine : Chemins.Propre(o.RacineJeu), InstallJeu.DossierJeu, InstallJeu.NomConfig)); }
 
         int Ms(double secondes) { return (int)Math.Max(1, Math.Min(int.MaxValue, secondes * 1000 * Math.Max(0.0001, o.EchelleAttentes))); }
 
@@ -248,7 +251,8 @@ namespace Hnh
             if (o.Source != null) c.Primaire = o.Source;
             else
             {
-                c.Gh = new DepotGitHub(o.Depot, o.Adresses, o.LireJeton, o.OublierJeton) { BudgetMs = budget ? o.BudgetVerificationMs : 0 };
+                BuildDuJeu bj = Builds.De(o.Build);
+                c.Gh = new DepotGitHub(o.Depot, o.Adresses, o.LireJeton, o.OublierJeton) { BudgetMs = budget ? o.BudgetVerificationMs : 0, NomManifeste = bj.Manifeste, NomSignatureBuild = bj.Signature };
                 c.Primaire = c.Gh;
             }
             c.R = MajDepot.Verifier(racine, c.Primaire, false, arret, new OptionsPlan { SansCache = sansCache, EnAttente = EnAttente(sansCache) });
@@ -332,8 +336,9 @@ namespace Hnh
                         if (e.VersionInstallee.Length == 0)
                         {
                             e.Etape = EtapeBuild.RienInstalle;
-                            e.Message = o.BuildPourPcNeuf ? "Tout sauf le jeu : le launcher, notre build et les réglages par défaut. Environ " + Texte.Taille(e.OctetsAFaire) + "."
-                                : InstallUnClic.HnhBuildViendra;
+                            e.Message = !o.BuildPourPcNeuf ? InstallUnClic.HnhBuildViendra
+                                : MajDepot.InstalleeIllisible(racine) ? TexteListeIllisible + " Environ " + Texte.Taille(e.OctetsAFaire) + "."
+                                : "Tout sauf le jeu : le launcher, notre build et les réglages par défaut. Environ " + Texte.Taille(e.OctetsAFaire) + ".";
                         }
                         else
                         {
@@ -431,7 +436,8 @@ namespace Hnh
                 e.Etape = EtapeBuild.AJour;
                 e.Message = "Build à jour (" + (e.VersionInstallee.Length > 0 ? e.VersionInstallee : e.VersionPubliee) + ").";
             }
-            if (e.FichiersDuPartageEnAttente > 0) e.Message += (e.Message.EndsWith(".", StringComparison.Ordinal) ? " " : ". ") + TexteFichiersDuJeu;
+            if (e.FichiersDuPartageEnAttente > 0) e.Message += (e.Message.EndsWith(".", StringComparison.Ordinal) ? " " : ". ")
+                + (e.FichiersDuPartageAbimes == 0 ? TexteFichiersDuJeu : e.FichiersDuPartageAbimes == e.FichiersDuPartageEnAttente ? TexteFichiersDuJeuAbimes : TexteFichiersDuJeuManquentOuAbimes);
             if (e.RuntimesEnAttente > 0) e.Message += (e.Message.EndsWith(".", StringComparison.Ordinal) ? " " : ". ") + (e.RuntimesEnAttente == 1 ? "Un runtime de tiers manque sur ce PC : « Vérifier les fichiers » le reprend à sa source officielle."
                 : e.RuntimesEnAttente + " runtimes de tiers manquent sur ce PC : « Vérifier les fichiers » les reprend à leur source officielle.");
             return e;
@@ -443,10 +449,20 @@ namespace Hnh
 
         // (Décision I : texte neutre, donné par le chef de projet ; le nombre est dans Detail et FichiersDuPartageEnAttente.)
         public const string TexteFichiersDuJeu = "Des fichiers tirés du jeu manquent : ils viennent avec le jeu (disque ou archive).";
+        // (1.6.1, remarque de l'essai réel de la 1.6.0) Un fichier « partage » présent mais faux est dit « abîmé ».
+        // (1.6.1, N1)
+        public const string TexteListeIllisible = "La liste des fichiers du build sur ce PC est illisible : « Télécharger le build » la refait. Seuls les fichiers différents se téléchargent.";
 
-        static void Compter(EtatBuild e, PlanMaj p)
+        public const string TexteFichiersDuJeuAbimes = "Des fichiers tirés du jeu sont abîmés : ils viennent avec le jeu (disque ou archive).";
+        public const string TexteFichiersDuJeuManquentOuAbimes = "Des fichiers tirés du jeu manquent ou sont abîmés : ils viennent avec le jeu (disque ou archive).";
+
+        void Compter(EtatBuild e, PlanMaj p)
         {
             e.FichiersDuPartageEnAttente = p != null ? p.EnAttente.Count(f => f.EstDuPartage) : 0;
+            e.FichiersDuPartageAbimes = 0;
+            if (p != null)
+                foreach (FichierPublie f in p.EnAttente.Where(x => x.EstDuPartage))
+                    try { if (File.Exists(Path.Combine(o.Racine, f.Chemin.Replace('/', '\\')))) e.FichiersDuPartageAbimes++; } catch (ArgumentException) { } catch (NotSupportedException) { }
             e.RuntimesEnAttente = p != null ? p.EnAttente.Count(f => !f.EstDuPartage) : 0;
         }
 
@@ -522,7 +538,9 @@ namespace Hnh
                 // 3. La mise en place, jamais pendant une partie.
                 if (!AttendreFinDePartie(arret)) return EnPause();
                 Changer(EtapeBuild.Installation, "Mise en place de la version " + p.Nouveau.Version + "… Le jeu n'est pas touché.");
-                suivi.Commencer("Mise en place de " + p.Nouveau.Version, 0, 0);
+                // (1.6.1, remarque de l'essai réel de la 1.6.0) Seul le nom de l'étape change : les octets téléchargés restent comptés.
+                suivi.Etape = "Mise en place de " + p.Nouveau.Version;
+                suivi.Courant = "";
                 string erreur = MajDepot.Appliquer(p, racine, CancellationToken.None);
                 if (erreur != null)
                 {

@@ -40,7 +40,7 @@ namespace Hnh
         static int Main(string[] args)
         {
             var a = new Arguments(args);
-            string[] modes = { "essai-github", "essai-copie-reseau", "serveur-partage-essai", "client-partage-essai", "client-maj-essai" };
+            string[] modes = { "essai-github", "essai-copie-reseau", "serveur-partage-essai", "client-partage-essai", "client-maj-essai", "essai-github-reel" };
             string mode = modes.FirstOrDefault(m => a.A(m));
             if (mode == null) return 2;
             string d = Chemins.Propre(mode == "essai-github" || mode == "essai-copie-reseau" ? a.Valeur(mode) : a.Valeur("dossier"));
@@ -61,16 +61,20 @@ namespace Hnh
             Journal.Initialiser(Path.Combine(Chemins.DonneesAppli, "journal"));
             // (Règle 29 : une vraie partie peut tourner pendant les essais ; ils ne la regardent pas, ils la simulent.)
             Programmes.JeuEnCoursEssai = () => false;
-            using (var garde = new GardeReseau())
+            // (Tâche 119 seulement : le vrai GitHub, en lecture, sans garde-fou ; tous les autres modes l'ont.)
+            using (var garde = mode == "essai-github-reel" ? null : new GardeReseau())
             {
                 // Le garde-fou : toute demande vers un autre hôte que 127.0.0.1 passe par le proxy du système, ici le garde.
                 Garde = garde;
-                WebRequest.DefaultWebProxy = new WebProxy(new Uri("http://127.0.0.1:" + garde.Port.ToString(CultureInfo.InvariantCulture) + "/"), false);
+                if (garde != null) WebRequest.DefaultWebProxy = new WebProxy(new Uri("http://127.0.0.1:" + garde.Port.ToString(CultureInfo.InvariantCulture) + "/"), false);
                 try
                 {
                     switch (mode)
                     {
                         case "essai-github": return EssaisGitHub.Lancer(d, a);
+#if HNH_AVEC_DEPOT_GITHUB && HNH_AVEC_TELECHARGEMENT_BUILD
+                        case "essai-github-reel": return EssaisGitHub.LancerReel(d, a);
+#endif
 #if HNH_AVEC_PARTAGE
                         case "essai-copie-reseau": return EssaisCopie.Lancer(d, a);
                         case "serveur-partage-essai": return EssaisCopie.Serveur(d, a);
@@ -887,6 +891,23 @@ namespace Hnh
         static void Note(string t) { cr.Note(t); }
 
         // Des données au hasard, reproductibles (jamais un programme).
+        // (1.6.1) Un shader de la release officielle de VODKA sur ce PC (le plus petit), ou null (aussi dans un arbre d'avant la
+        // règle 33, compilé pour les essais du pair : VodkaOfficiel y est cherché par réflexion).
+        static string ShaderOfficielDeVodka()
+        {
+            Type tv = typeof(Signatures).Assembly.GetType("Hnh.VodkaOfficiel");
+            System.Reflection.MethodInfo contient = tv != null ? tv.GetMethod("Contient") : null;
+            if (contient == null) return null;
+            foreach (string dossier in new[] { @"C:\GTA6-PC\outil\hnh-vodka\VODKA\shader-replace", @"C:\GTA6-PC\references-copie\vodka-0.6.3\VODKA\shader-replace" })
+            {
+                if (!Directory.Exists(dossier)) continue;
+                foreach (string f in Directory.GetFiles(dossier).OrderBy(x => new FileInfo(x).Length))
+                    using (var h = System.Security.Cryptography.SHA256.Create())
+                        if ((bool)contient.Invoke(null, new object[] { BitConverter.ToString(h.ComputeHash(File.ReadAllBytes(f))).Replace("-", "").ToLowerInvariant() })) return f;
+            }
+            return null;
+        }
+
         internal static void Remplir(string fichier, long taille, int graine)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(fichier));
@@ -1047,7 +1068,11 @@ namespace Hnh
                 if (exe != null) { Directory.CreateDirectory(p1); File.Copy(exe, P(p1, Appli.NomExe), true); }
                 Remplir(P(p1, "outil/vodka/donnees-essai.bin"), 3 * Mo + 7, 1);
                 Remplir(P(p1, "outil/vodka/gros-essai.bin"), 100 * Mo + 3, 2);           // plus de 64 Mio : la reprise se voit
-                Remplir(P(p1, "outil/vodka/shader-replace/a.hlsl.bin"), 64 * 1024 + 1, 3);
+                // (1.6.1, règle 33) Dans shader-replace, seul un fichier de la release officielle de VODKA part sur GitHub : le plus
+                // petit de ceux de ce PC (lus seulement), sinon un contenu d'essai, que la préparation refuse (règle 22).
+                string shaderOfficiel = ShaderOfficielDeVodka();
+                if (shaderOfficiel != null) { Directory.CreateDirectory(Path.GetDirectoryName(P(p1, "outil/vodka/shader-replace/a"))); File.Copy(shaderOfficiel, P(p1, "outil/vodka/shader-replace/" + Path.GetFileName(shaderOfficiel)), true); }
+                else Remplir(P(p1, "outil/vodka/shader-replace/a.hlsl.bin"), 64 * 1024 + 1, 3);
                 EcrireTexte(P(p1, "outil/vodka/LISEZ-MOI.txt"), "Publication d'essai, version 1.\r\n");
                 string p2 = Path.Combine(paquets, "v2");
                 foreach (string f in Directory.GetFiles(p1, "*", SearchOption.AllDirectories)) { string v = Path.Combine(p2, f.Substring(p1.Length + 1)); Directory.CreateDirectory(Path.GetDirectoryName(v)); File.Copy(f, v, true); }
@@ -1106,6 +1131,224 @@ namespace Hnh
             cr.Ecrire("BILAN GITHUB : " + cr.Reussis + " bon(s), " + cr.Echecs + " en échec, en " + chrono.Elapsed.TotalSeconds.ToString("0.0", Texte.Inv) + " s.");
             return cr.Echecs;
         }
+
+
+#if HNH_AVEC_DEPOT_GITHUB && HNH_AVEC_TELECHARGEMENT_BUILD
+        // ---------- Tâche 119 : le vrai GitHub (dépôt public, lu sans compte ni jeton), la publication en ligne ----------
+        // Rien n'est écrit sur GitHub. Le PC d'essai : une ancienne publication posée par le code de la 1.5.2 (sinon par
+        // celui de cet arbre), le launcher 1.5.2, puis le launcher 1.6.0 pris par le lien d'invitation ; pas de outil\gh.
+        static TelechargementBuild BoutonReel(string racine)
+        {
+            return new TelechargementBuild(new OptionsBuild { Racine = racine, JeuEnCours = () => false, LireJeton = () => null, OublierJeton = () => { }, EnregistrerJeton = j => "pas de jeton dans cet essai" });
+        }
+
+        static Dictionary<string, string> Poses(string racine)
+        {
+            var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string f in Directory.GetFiles(racine, "*", SearchOption.AllDirectories))
+            {
+                string rel = f.Substring(racine.Length + 1).Replace('\\', '/');
+                if (rel.StartsWith(MajDepot.Dossier + "/", StringComparison.OrdinalIgnoreCase)) continue;
+                var i = new FileInfo(f);
+                r[rel] = i.Length + "|" + i.LastWriteTimeUtc.Ticks;
+            }
+            return r;
+        }
+
+        // Le plus haut compteur du Suivi pendant un appel (le moteur le remet à zéro pour la mise en place).
+        static long Maximum(Suivi s, Action faire)
+        {
+            long max = 0;
+            bool fini = false;
+            var t = new Thread(() => { while (!Volatile.Read(ref fini)) { max = Math.Max(max, s.OctetsFaits); Thread.Sleep(1); } }) { IsBackground = true };
+            t.Start();
+            try { faire(); }
+            finally { Volatile.Write(ref fini, true); t.Join(); }
+            return Math.Max(max, s.OctetsFaits);
+        }
+
+        static byte[] Lien(string adresse, out string hoteFinal, out int statut)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(adresse);
+            req.AllowAutoRedirect = true;
+            req.UserAgent = "HNH-Launcher-essai/" + Appli.VersionTexte;
+            req.Timeout = 60000;
+            req.ReadWriteTimeout = 60000;
+            using (var r = (HttpWebResponse)req.GetResponse())
+            using (var m = new MemoryStream())
+            {
+                r.GetResponseStream().CopyTo(m);
+                hoteFinal = r.ResponseUri.Host;
+                statut = (int)r.StatusCode;
+                return m.ToArray();
+            }
+        }
+
+        public static int LancerReel(string d, Arguments a)
+        {
+            cr = new CompteRendu(Path.Combine(d, "essai-github-reel-resultat.txt"), "ESSAI-GITHUB-REEL");
+            var chrono = Stopwatch.StartNew();
+            Signatures.ClesEssai = null;
+            Http.BoucleLocale = false;
+            string depot = DepotGitHub.DepotParDefaut, nomDepot = depot.Substring(depot.IndexOf('/') + 1);
+            string anciennes = a.Valeur("anciennes"), exe160 = a.Valeur("exe-160"), pair = a.Valeur("pair-152"), exe152 = a.Valeur("exe-152");
+            cr.Ecrire("Essai sur le vrai GitHub (lecture seule, sans compte ni jeton), moteur de " + Appli.Nom + " " + Appli.VersionTexte + " ; dépôt <compte>/" + nomDepot + " ; dans " + d);
+            try
+            {
+                Titre("0. Le PC d'essai : une ancienne publication posée comme sur un PC en 1.5.x, puis son launcher 1.5.2");
+                string vieille = Directory.GetDirectories(anciennes).Select(Path.GetFileName).Where(n => ManifestePublication.VersionLisible(n) && File.Exists(Path.Combine(anciennes, n, ManifestePublication.NomFichier))).OrderBy(n => n, StringComparer.Ordinal).LastOrDefault();
+                if (vieille == null) { Verif("une ancienne publication est là", false, anciennes); return Fin(chrono); }
+                string copie = Path.Combine(d, "publications-anciennes");
+                CopierDossier(Path.Combine(anciennes, vieille), Path.Combine(copie, vieille));
+                string pc = Path.Combine(d, "pc-15x");
+                if (Directory.Exists(pc)) Directory.Delete(pc, true);
+                PoserJeu(pc);
+                int cp = -1;
+                string tp = "";
+                if (pair.Length > 0 && File.Exists(pair))
+                {
+                    string res = Path.Combine(d, "pair-ancienne.txt");
+                    tp = LancerPair(pair, "--client-maj-essai --dossier \"" + Path.Combine(d, Essais160.Marque + "-pair") + "\" --racine \"" + pc + "\" --depot-dossier \"" + copie + "\" --resultat \"" + res + "\"", res, out cp);
+                }
+                else tp = MajDepot.MettreAJour(pc, new DepotDossier(copie), false, new Suivi(), CancellationToken.None).Message;
+                PublicationLocale avant = MajDepot.Installee(pc);
+                Verif(vieille + " posée par le code de " + (cp >= 0 ? "la 1.5.2" : "cet arbre") + ", conforme", avant != null && avant.M.Version == vieille && Ecarts(pc, avant.M) == "conforme", tp);
+                if (avant == null) return Fin(chrono);
+                if (exe152.Length > 0 && File.Exists(exe152)) File.Copy(exe152, P(pc, Appli.NomExe), true);
+                Note("launcher de ce PC : " + (File.Exists(P(pc, Appli.NomExe)) ? Installation.VersionExe(P(pc, Appli.NomExe)) : "aucun") + " ; pas de outil\\gh : " + !Directory.Exists(P(pc, "outil/gh")));
+
+                Titre("7. Le lien d'invitation : releases/latest/download/HNH.Launcher.exe, puis ce launcher posé à la place du 1.5.2");
+                string hote;
+                int st;
+                var swl = Stopwatch.StartNew();
+                byte[] l = Lien("https://github.com/" + depot + "/releases/latest/download/HNH.Launcher.exe", out hote, out st);
+                double tl = swl.Elapsed.TotalSeconds;
+                string shaLien = Hachage.Octets(l), sha160 = exe160.Length > 0 && File.Exists(exe160) ? Sha(exe160) : "";
+                File.WriteAllBytes(P(pc, Appli.NomExe), l);
+                string vLien = Installation.VersionExe(P(pc, Appli.NomExe));
+                // (1.6.1) Le lien donne le dernier launcher publié (la 1.6.0 tant que la 1.6.1 n'est pas en ligne) : sa version et son
+                // SHA-256 sont notés ; il n'est plus comparé à cet arbre, compilé en 1.6.0 pour le moteur seulement.
+                Verif("le lien donne le dernier launcher publié (" + vLien + ")", st == 200 && vLien.Length > 0,
+                    l.Length + " octets en " + tl.ToString("0.0", Texte.Inv) + " s, servi par " + hote + ", version " + vLien + ", SHA-256 " + shaLien);
+
+                var bouton = BoutonReel(pc);
+                Titre("1. Trouver la nouvelle publication en 5 s au plus");
+                var sw = Stopwatch.StartNew();
+                EtatBuild v = Rejouer(() => bouton.Verifier(CancellationToken.None), Occ);
+                double tv = sw.Elapsed.TotalSeconds;
+                Verif("« Mettre à jour le build » : " + v.VersionPubliee + " trouvée, en 5 s au plus", v.Etape == EtapeBuild.MiseAJourDisponible && string.CompareOrdinal(v.VersionPubliee, vieille) > 0 && tv <= 5.0,
+                    tv.ToString("0.00", Texte.Inv) + " s ; " + v + " ; à faire : " + v.ContenusAFaire + " contenu(s), " + v.OctetsAFaire + " octets ; " + v.Detail);
+
+                Titre("2 à 4. Télécharger seulement ce qui a changé ; signature et SHA-256 ; tout mettre en place");
+                var suivi = new Suivi();
+                Dictionary<string, string> posesAvant = Poses(pc);
+                sw.Restart();
+                EtatBuild x = null;
+                long vus = Maximum(suivi, () => { x = Rejouer(() => bouton.Executer(suivi, CancellationToken.None), Occ); });
+                double tx = sw.Elapsed.TotalSeconds;
+                Dictionary<string, string> posesApres = Poses(pc);
+                List<string> bouges = posesApres.Where(k => { string o; return !posesAvant.TryGetValue(k.Key, out o) || o != k.Value; }).Select(k => k.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+                PublicationLocale apres = MajDepot.Installee(pc);
+                ManifestePublication m3 = apres != null ? apres.M : null;
+                var locaux = new HashSet<string>(avant.M.Fichiers.Select(f => f.Sha256));
+                List<FichierPublie> changes = m3 == null ? new List<FichierPublie>() : m3.Fichiers.Where(f => !f.EstLauncher && !locaux.Contains(f.Sha256)).GroupBy(f => f.Sha256).Select(k => k.First()).ToList();
+                long attendu = changes.Sum(f => f.Taille);
+                Verif("mise à jour faite : " + (m3 != null ? m3.Version : "rien") + " en place", x.Etape == EtapeBuild.AJour && m3 != null && m3.Version == v.VersionPubliee, x + " ; " + tx.ToString("0.0", Texte.Inv) + " s");
+                var cheminsChanges = new HashSet<string>(m3 == null ? new string[0] : m3.Fichiers.Where(f => { FichierPublie o = avant.M.Chercher(f.Chemin); return !f.EstLauncher && (o == null || o.Sha256 != f.Sha256); }).Select(f => f.Chemin), StringComparer.OrdinalIgnoreCase);
+                Verif("seuls les contenus changés : " + changes.Count + " contenu(s), " + attendu + " octets ; seuls leurs fichiers ont bougé dans l'installation", v.ContenusAFaire == changes.Count && v.OctetsAFaire == attendu && vus <= attendu && new HashSet<string>(bouges, StringComparer.OrdinalIgnoreCase).SetEquals(cheminsChanges),
+                    "annoncé : " + v.ContenusAFaire + " contenu(s), " + v.OctetsAFaire + " octets ; compteur de téléchargement vu au plus haut : " + vus + " octets ; en " + tx.ToString("0.0", Texte.Inv) + " s ; fichiers qui ont bougé : " + string.Join(", ", bouges));
+                string sig = apres != null ? Signatures.Verifier(apres.Manifeste, apres.Signature, Signatures.ClesDeConfiance()) : "pas de publication";
+                Verif("signature de la publication en place : bonne (relue ici)", sig == null, sig ?? "bonne");
+                string ecarts = m3 != null ? Ecarts(pc, m3) : "?";
+                FichierPublie fl = m3 != null ? m3.Chercher(Appli.NomExe) : null;
+                Verif("chaque fichier en place a le SHA-256 du manifeste (" + (m3 != null ? m3.Fichiers.Count : 0) + " fichiers, le launcher compris)", ecarts == "conforme" && fl != null && Sha(P(pc, Appli.NomExe)) == fl.Sha256, ecarts + (fl != null ? " ; launcher " + fl.Sha256.Substring(0, 8) + "…" : " ; pas de launcher dans la publication"));
+                Verif("le jeu n'a pas bougé ; pas de outil\\gh créé", File.Exists(P(pc, "jeu/" + InstallJeu.NomConfig)) && !Directory.Exists(P(pc, "outil/gh")));
+
+                Titre("5. Revenir à la version précédente, sur demande");
+                sw.Restart();
+                EtatBuild r = Rejouer(() => bouton.RevenirEnArriere(CancellationToken.None), Occ);
+                PublicationLocale retour = MajDepot.Installee(pc);
+                Verif("retour à " + vieille + ", conforme", retour != null && retour.M.Version == vieille && Ecarts(pc, avant.M) == "conforme", r + " ; " + sw.Elapsed.TotalSeconds.ToString("0.0", Texte.Inv) + " s");
+
+                Titre("6. « Vérifier les fichiers » : à nouveau la dernière version, puis un fichier abîmé exprès est repris");
+                var s2 = new Suivi();
+                sw.Restart();
+                EtatBuild x2 = Rejouer(() => bouton.Executer(s2, CancellationToken.None), Occ);
+                Verif("de nouveau " + v.VersionPubliee + ", conforme", x2.Etape == EtapeBuild.AJour && m3 != null && Ecarts(pc, m3) == "conforme", x2 + " ; " + s2.OctetsFaits + " octets téléchargés en " + sw.Elapsed.TotalSeconds.ToString("0.0", Texte.Inv) + " s");
+                FichierPublie petit = m3 != null ? m3.Fichiers.Where(f => !f.EstLauncher && !f.EstDuPartage && !f.EstOfficiel && f.Taille > 0).OrderBy(f => f.Taille).FirstOrDefault() : null;
+                if (petit != null)
+                {
+                    string f = P(pc, petit.Chemin);
+                    byte[] o = File.ReadAllBytes(f);
+                    o[o.Length / 2] ^= 0x5A;
+                    File.WriteAllBytes(f, o);
+                    var s3 = new Suivi();
+                    sw.Restart();
+                    EtatBuild vf = Rejouer(() => bouton.VerifierFichiers(s3, CancellationToken.None), Occ);
+                    Verif("le fichier abîmé (" + petit.Chemin + ", " + petit.Taille + " octets) est vu et repris ; tout est conforme", vf.Etape == EtapeBuild.AJour && Ecarts(pc, m3) == "conforme",
+                        vf + " ; " + s3.OctetsFaits + " octets téléchargés en " + sw.Elapsed.TotalSeconds.ToString("0.0", Texte.Inv) + " s");
+                }
+                // Un fichier « partage » (tiré du jeu, jamais sur GitHub, décision I) abîmé : ce que dit « Vérifier les fichiers ».
+                FichierPublie tire = m3 != null ? m3.Fichiers.Where(f => f.EstDuPartage && f.Taille > 0).OrderBy(f => f.Taille).FirstOrDefault() : null;
+                if (tire != null)
+                {
+                    string f = P(pc, tire.Chemin);
+                    byte[] sain = File.ReadAllBytes(f), o = (byte[])sain.Clone();
+                    o[o.Length / 2] ^= 0x5A;
+                    File.WriteAllBytes(f, o);
+                    EtatBuild vp = Rejouer(() => bouton.VerifierFichiers(new Suivi(), CancellationToken.None), Occ);
+                    bool encoreAbime = File.Exists(f) && Sha(f) != tire.Sha256;
+                    Note("OBSERVATION : un fichier « partage » abîmé exprès (" + tire.Chemin + ") : « Vérifier les fichiers » dit « " + vp + " » ; le fichier est " + (!File.Exists(f) ? "retiré" : encoreAbime ? "laissé abîmé" : "réparé") + " (" + m3.Fichiers.Count(k => k.EstDuPartage) + " fichiers « partage » dans la publication)");
+                    File.WriteAllBytes(f, sain);
+                }
+                sw.Restart();
+                EtatBuild vf2 = Rejouer(() => bouton.VerifierFichiers(new Suivi(), CancellationToken.None), Occ);
+                Verif("« Vérifier les fichiers » sur une installation saine : à jour, rien à télécharger", vf2.Etape == EtapeBuild.AJour, vf2 + " ; " + sw.Elapsed.TotalSeconds.ToString("0.0", Texte.Inv) + " s");
+
+                // (1.6.1) Un PC neuf : rien d'installé, le jeu là. « Télécharger le build » (BuildPourPcNeuf) : les contenus « depot »
+                // de la release, les runtimes de tiers de leurs serveurs officiels ; le runtime Visual C++ contrôlé s'il est dans la
+                // publication (« depot » depuis la règle 33 ; « partage » dans une publication d'avant).
+                Titre("8. PC neuf (1.6.1) : tout sauf le jeu, depuis GitHub et les serveurs officiels");
+                string neuf = Path.Combine(d, "pc-neuf");
+                if (Directory.Exists(neuf)) Directory.Delete(neuf, true);
+                PoserJeu(neuf);
+                var tn = new TelechargementBuild(new OptionsBuild { Racine = neuf, BuildPourPcNeuf = true, JeuEnCours = () => false, LireJeton = () => null, OublierJeton = () => { } });
+                var sn = new Suivi();
+                sw.Restart();
+                EtatBuild en = Rejouer(() => tn.Executer(sn, CancellationToken.None), Occ);
+                double tn1 = sw.Elapsed.TotalSeconds;
+                PublicationLocale pn = MajDepot.Installee(neuf);
+                if (pn == null) Verif("PC neuf : une publication installée", false, en.ToString());
+                else
+                {
+                    int depots = 0, depotsBons = 0, officiels = 0, officielsBons = 0, partages = 0;
+                    foreach (FichierPublie f in pn.M.Fichiers)
+                    {
+                        string pf = P(neuf, f.Chemin);
+                        bool bon = File.Exists(pf) && Sha(pf) == f.Sha256;
+                        if (f.EstDuPartage) partages++;
+                        else if (f.EstOfficiel) { officiels++; if (bon) officielsBons++; }
+                        else { depots++; if (bon) depotsBons++; }
+                    }
+                    Verif("PC neuf : " + pn.M.Version + " installée ; les « depot » viennent de GitHub et les « officiel » de leurs serveurs, tous conformes (SHA-256 relus)",
+                        en.VersionInstallee == pn.M.Version && depotsBons == depots && officielsBons == officiels && depots > 0,
+                        depotsBons + "/" + depots + " « depot », " + officielsBons + "/" + officiels + " « officiel », " + partages + " « partage » (pas de GitHub) ; "
+                        + Texte.Taille(sn.OctetsFaits) + " reçus en " + tn1.ToString("0.0", Texte.Inv) + " s ; " + en);
+                    var vc = pn.M.Fichiers.Where(f => Classement.EstRuntimeVc(Path.GetFileName(f.Chemin))).ToList();
+                    if (vc.Count > 0 && vc.All(f => !f.EstDuPartage))
+                        Verif("runtime Visual C++ à côté de vodka.exe, venu de GitHub, conforme (SHA-256 du manifeste)",
+                            vc.All(f => File.Exists(P(neuf, f.Chemin)) && Sha(P(neuf, f.Chemin)) == f.Sha256),
+                            string.Join(", ", vc.Select(f => Path.GetFileName(f.Chemin) + " : " + (Authenticode.Signataire(P(neuf, f.Chemin)) ?? "sans signature"))));
+                    else Note("runtime Visual C++ : « partage » dans la publication en ligne (" + pn.M.Version + ", d'avant la règle 33) : il viendra de GitHub avec la publication de la 1.6.1");
+                }
+            }
+            catch (Exception e) when (e is IOException || e is WebException || e is UnauthorizedAccessException || e is InvalidOperationException)
+            {
+                Verif("l'essai va jusqu'au bout", false, e.GetType().Name + " : " + e.Message);
+            }
+            return Fin(chrono);
+        }
+#endif
 
         // ---------- A. Le faux GitHub lui-même : s'il se trompe, les essais du moteur ne prouvent rien ----------
 

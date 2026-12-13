@@ -8,9 +8,16 @@ Pour nos PC. Usage strictement personnel.
 
 Le jeu ne vient jamais d'un site, d'un serveur de stockage ni de GitHub : chacun l'installe lui-même, depuis un disque, une archive ou un dossier de son PC. Il faut une carte graphique NVIDIA.
 
-Sur un PC neuf, ce launcher installe le jeu, mais pas encore HNH build (ce qui fait tourner le jeu) : il viendra de cette page avec la 1.6.1 (un pack HNH-Setup déjà sur ce PC marche aussi). Sur un PC qui a déjà HNH build, les mises à jour viennent de cette page.
+Sur un PC neuf, ce launcher installe le jeu, puis HNH build (ce qui fait tourner le jeu) depuis cette page, tout seul, sans clic de plus. Ensuite, les mises à jour viennent aussi de cette page.
 
-Les autres fichiers de cette page (hnh-publication.json, sa signature, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier vodka-0.6.3-code-source.zip est le code source de vodka.exe (VODKA 0.6.3, licence GPL-3.0). Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier vodka-0.6.3-code-source.zip est le code source de vodka.exe (VODKA 0.6.3, licence GPL-3.0). Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+
+## Dans la 1.6.1
+
+- **Un PC neuf reçoit HNH build tout seul.** L'installation en un clic installe le jeu (depuis ton disque, ton archive ou ton dossier), puis télécharge HNH build depuis cette page, juste après, sans clic de plus. Le jeu, lui, ne vient jamais de GitHub.
+- **Trois builds au choix**, carte « Version du jeu » : « HNH build » (notre build basé sur VODKA, choisi par défaut), « VODKA » (VODKA 0.6.3 officiel, tel que son auteur le publie : « Télécharger « VODKA » » le met à côté de HNH build) et « Build d'avant » (notre ancienne base, là où elle est déjà installée). Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
+- **Tout ce que VODKA publie lui-même est sur cette page** : les fichiers de sa release officielle, identiques octet pour octet, et le runtime Visual C++ de Microsoft avec sa notice de licence. Un fichier tiré du jeu sur un PC n'y est jamais.
+- Après une mise à jour, le launcher montre la vraie quantité téléchargée. Un fichier tiré du jeu qui est là mais faux est dit « abîmé ».
 
 ## Dans la 1.6.0
 

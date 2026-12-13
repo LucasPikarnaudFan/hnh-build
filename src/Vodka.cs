@@ -253,7 +253,16 @@ namespace Hnh
             new[] { "vodka", @"references-copie\vodka-0.6.3", "VODKA 0.6.3 d'origine (raccourci GTA 6)" },
             new[] { "vodka-publie", @"outil\vodka", NomPublie },
             new[] { "hnh-vodka", @"outil\hnh-vodka", "HNH build (notre VODKA)" },
+            // (1.6.1) « VODKA » téléchargé depuis GitHub à côté de HNH build (Builds.Vodka) : jamais le paquet commun (D1) ni
+            // celui par défaut quand HNH build est là, puisqu'il vient après lui.
+            new[] { "vodka-officiel", @"outil\vodka-officiel", "VODKA" },
         };
+
+        // (1.6.1) Le build (des trois qu'on choisit) que ce paquet fait tourner.
+        public static BuildDuJeu BuildDe(PaquetVodka p)
+        {
+            return p != null && (p.Cle == "vodka" || p.Cle == "vodka-officiel") ? Builds.Vodka : Builds.Hnh;
+        }
 
         public static PaquetVodka Lire(string cle, string dossier, string nom)
         {

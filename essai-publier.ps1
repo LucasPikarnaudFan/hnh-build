@@ -261,6 +261,12 @@ switch ($a[1]) {
             $x = Get-ChildItem -LiteralPath $env:HNH_ESSAI_RAPPORTS -Recurse -Filter 'HNH Launcher.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
             if ($x) { $fs = [IO.File]::Open($x.FullName, [IO.FileMode]::Append, [IO.FileAccess]::Write); $fs.WriteByte(0); $fs.Close() }
         }
+        # (1.6.1, O3) "alterer-fichier" : le chemin d'un fichier a qui un octet est ajoute, une fois (entre l'audit et l'envoi).
+        $fa = Join-Path $etat 'alterer-fichier'
+        if (Test-Path -LiteralPath $fa) {
+            $cible = [IO.File]::ReadAllText($fa).Trim(); Remove-Item -LiteralPath $fa -Force
+            if (Test-Path -LiteralPath $cible) { $fs = [IO.File]::Open($cible, [IO.FileMode]::Append, [IO.FileAccess]::Write); $fs.WriteByte(0); $fs.Close() }
+        }
         $r = Lire $tag
         if ($null -eq $r) { Erreur 'release not found' }
         Write-Output ($r | ConvertTo-Json -Depth 5 -Compress)
@@ -465,7 +471,8 @@ function Etapes-Numerotees([string]$texte) {
     $l = New-Object System.Collections.Generic.List[string]
     $dans = $false
     foreach ($ligne in ($texte -split "`r?`n")) {
-        if ($ligne -match '^#+ .*ouvelle version') { $dans = $true; continue }
+        # (1.6.1) Le README de outil\gh les range sous "## Les mises a jour" depuis le 13 dec. (le titre seul a change).
+        if ($ligne -match '^#+ .*(ouvelle version|es mises . jour)') { $dans = $true; continue }
         if ($dans -and $ligne -match '^#') { break }
         if ($dans -and $ligne -match '^\d+\. (.+)$') { $l.Add(($Matches[1] -replace '\*\*', '').Trim()) }
     }
@@ -633,11 +640,22 @@ Ecrire-Publication $p20 'HNH-2026.12.13.20' 'HNH-2026.12.13.19' @(@('HNH Launche
 $r = Publier '12b-partage-change' (@('-Version', '1.6.0', '-Publication', $p20mauvaise) + $communs)
 Verif ($r.Code -eq 1 -and $r.Texte.Contains('un fichier tire du jeu a change : il faut le correctif (plan H2)') -and $r.Texte -match 'shader-replace/rendu\.txt \(autre contenu\)') '12b. un fichier "partage" change depuis la publication precedente : refuse avec le message du plan H2, le fichier est nomme'
 Verif ((Ref $nu 'refs/tags/v1.6.0') -eq '' -and $null -eq (Release 'v1.6.0') -and (Ref $nu 'refs/heads/main') -eq $s2) '12b. rien d envoye : ni tag, ni release, main ne bouge pas'
+# 12b2. (1.6.1, controle qualite de la 1.6.0, O3) Un contenu modifie entre l'audit et l'envoi : relu par son SHA-256 juste
+# avant son envoi, arret, la release reste en brouillon. Puis le contenu est remis et la release d'essai oubliee (12c repart de zero).
+$cible12 = Join-Path $p20 (Sha-Octets $notes12)
+$creates12 = @(Trace | Where-Object { $_ -like 'release | create | v1.6.0 |*' -and $_ -like '*| --draft ||*' -and $_ -like '*| --verify-tag |*' }).Count
+[IO.File]::WriteAllText((Join-Path $etat 'alterer-fichier'), $cible12, $utf8)
+$r = Publier '12b2-contenu-modifie' (@('-Version', '1.6.0', '-Publication', $p20) + $communs)
+$rel12 = Release 'v1.6.0'
+Verif ($r.Code -eq 1 -and $r.Texte -match "a change depuis l'audit" -and $r.Texte -match 'reste en brouillon' -and $null -ne $rel12 -and $rel12.isDraft -and @(@($rel12.assets) | Where-Object { $_.name -eq (Sha-Octets $notes12) }).Count -eq 0) ('12b2. un contenu modifie entre l audit et l envoi : arret avant son envoi, release en brouillon sans lui (O3) : code ' + $r.Code)
+[IO.File]::WriteAllBytes($cible12, $notes12)
+Remove-Item -LiteralPath (Join-Path $etat 'release-v1.6.0.json') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $etat 'ordre-v1.6.0.txt') -Force -ErrorAction SilentlyContinue
 [IO.File]::WriteAllText((Join-Path $etat 'echec-upload-apres'), '2')
 $r = Publier '12c-envoi-coupe' (@('-Version', '1.6.0', '-Publication', $p20) + $communs)
 $rel12 = Release 'v1.6.0'
 Verif ($r.Code -eq 1 -and $r.Texte -match 'reste en brouillon' -and $null -ne $rel12 -and $rel12.isDraft -and @($rel12.assets).Count -eq 2) ('12c. un envoi coupe : arret, la release reste en brouillon avec les 2 fichiers deja envoyes (' + $(if ($rel12) { @($rel12.assets).Count } else { 'pas de release' }) + ')')
-Verif (@(Trace | Where-Object { $_ -like 'release | create | v1.6.0 |*' -and $_ -like '*| --draft ||*' -and $_ -like '*| --verify-tag |*' }).Count -eq 1) '12c. gh release create --draft --verify-tag, sans fichier'
+Verif (@(Trace | Where-Object { $_ -like 'release | create | v1.6.0 |*' -and $_ -like '*| --draft ||*' -and $_ -like '*| --verify-tag |*' }).Count -eq $creates12 + 2) '12c. gh release create --draft --verify-tag, sans fichier'
 $avant12 = @(Trace | Where-Object { $_ -like 'release | upload | v1.6.0 |*' }).Count
 $r = Publier '12d-reprise' (@('-Version', '1.6.0', '-Publication', $p20) + $communs)
 $rel12 = Release 'v1.6.0'

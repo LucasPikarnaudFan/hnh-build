@@ -487,6 +487,16 @@ namespace Hnh
                         Verif("vodka.exe et launch-banc.ps1 : ceux du paquet, octet pour octet ; SOURCES.txt dit « tel que publié » ; base « VODKA 0.6.3 (tel que publié) »",
                             exeR != null && exeR.Sha256 == Sha(Path.Combine(dv, "vodka.exe")) && lb != null && lb.Sha256 == Sha(Path.Combine(dv, "launch-banc.ps1"))
                             && sourcesR.Contains("tel que publie") && br.M.Base == "VODKA 0.6.3 (tel que publié)", br.M.Base + " ; " + (sourcesR.Length > 0 ? sourcesR.Substring(0, Math.Min(60, sourcesR.Length)) : "SOURCES.txt non lu"));
+                        // (1.6.1) « VODKA » : un second manifeste signé dans la même publication, le dossier VODKA tel que publié, dans
+                        // sa propre racine (VODKA/…, SOURCES.txt), sans le launcher ; ses contenus sont ceux de HNH build.
+                        ManifestePublication mv = br.MVodka;
+                        bool exeOfficiel = VodkaOfficiel.Contient(Sha(Path.Combine(dv, "vodka.exe")));
+                        Verif("1.6.1 : « VODKA » dans la même publication (" + Builds.Vodka.Manifeste + " et sa signature) : le dossier VODKA tel que publié, sans le launcher",
+                            !exeOfficiel || (mv != null && File.Exists(Path.Combine(dossierR, Builds.Vodka.Manifeste)) && File.Exists(Path.Combine(dossierR, Builds.Vodka.Signature))
+                                && mv.Fichiers.Count == br.M.Fichiers.Count(f => f.Chemin.StartsWith("outil/vodka/", StringComparison.Ordinal))
+                                && mv.Fichiers.All(f => br.M.Fichiers.Any(g => g.Chemin == "outil/vodka/" + f.Chemin && g.Sha256 == f.Sha256 && g.Source == f.Source))
+                                && mv.Chercher("VODKA/vodka.exe") != null && mv.Chercher(Appli.NomExe) == null),
+                            exeOfficiel ? (mv != null ? mv.Fichiers.Count + " fichiers, base « " + mv.Base + " »" : "absent") : "vodka.exe n'est pas l'officiel : « VODKA » n'est pas attendu");
                         string laissesR = string.Join(" | ", br.Laisses);
                         Verif("ce qui reste sur ce PC est dit (vodka-launcher.exe, bindings.ini, scripts, data, cache, logs, game-dir.txt)",
                             laissesR.Contains("vodka-launcher.exe") && laissesR.Contains("bindings.ini") && laissesR.Contains("data\\") && laissesR.Contains("logs\\") && laissesR.Contains("game-dir.txt"), br.Laisses.Count + " éléments");
@@ -742,8 +752,9 @@ namespace Hnh
                 if (InstallUnClic.PaquetAcote() != null) Ecrire("(un pack est à côté du programme d'essai : contrôle sauté)");
                 else
                 {
-                    bool permisB1 = EntrePc.PermisEssai;
+                    bool permisB1 = EntrePc.PermisEssai, pcNeuf = VuePrincipale.BuildPourPcNeuf;
                     EntrePc.PermisEssai = false;
+                    VuePrincipale.BuildPourPcNeuf = false;     // (1.6.1) l'interrupteur fermé, comme en 1.6.0
                     try
                     {
                         string destP = Path.Combine(installs, "P");
@@ -752,8 +763,16 @@ namespace Hnh
                         Verif("sans pack : le jeu est installé, HNH build non ; l'étape 4 et la fin le disent, sans promettre de mise à jour",
                             rB1.Reussi && !InstallUnClic.HnhBuildLa(destP) && rB1.Message.Contains("mais pas HNH build") && rB1.Message.Contains("pack HNH-Setup")
                             && lignesB1.Contains("HNH build n'est pas installé") && !lignesB1.Contains("par la mise à jour"), rB1.Message);
+                        // (1.6.1) L'interrupteur ouvert : HNH build vient de GitHub juste après le jeu, sans clic de plus. Ici GitHub ne
+                        // répond pas (essai sans réseau) : le jeu reste installé, et l'étape dit où HNH build reprendra.
+                        VuePrincipale.BuildPourPcNeuf = true;
+                        string destQ = Path.Combine(installs, "Q");
+                        ResultatInstallation rQ = Installer(new OptionsInstallation { Choisi = jeuEssai, Destination = destQ, Bureau = bureau, MenuDemarrer = menu }, CancellationToken.None);
+                        string lignesQ = string.Join(" | ", rQ.Lignes);
+                        Verif("1.6.1, PC neuf : HNH build demandé à GitHub juste après le jeu ; GitHub injoignable : le jeu reste installé, et l'étape dit où HNH build reprendra",
+                            rQ.Reussi && !InstallUnClic.HnhBuildLa(destQ) && lignesQ.Contains("HNH build n'est pas encore là") && lignesQ.Contains("Télécharger le build"), lignesQ);
                     }
-                    finally { EntrePc.PermisEssai = permisB1; }
+                    finally { EntrePc.PermisEssai = permisB1; VuePrincipale.BuildPourPcNeuf = pcNeuf; }
                 }
 
                 // ---------- Depuis le PC qui partage (son partage, ici sur la boucle locale) ----------

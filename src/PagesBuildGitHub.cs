@@ -35,7 +35,7 @@ namespace Hnh
         //    connexion par code si GitHub en demande une. false en 1.6.0 : l'onglet « Téléchargement » d'un PC vierge
         //    reste celui de la 1.5.3 (décision I : le jeu depuis un disque, une archive ou un dossier de ce PC).
         internal static bool MajParGitHub = true;
-        internal static bool BuildPourPcNeuf = false;
+        internal static bool BuildPourPcNeuf = true;      // (1.6.1) ouvert
 
         // La carte de mise à jour par GitHub, sur ce PC : le build y est, et ce n'est pas le PC principal (l'équipe y
         // installe les nouvelles versions).
@@ -734,6 +734,24 @@ namespace Hnh
                     Dire(r.Message, "Mauvais");
                     break;
             }
+        }
+
+        // (1.6.1) Un autre build que HNH build (« VODKA ») : téléchargé depuis GitHub dans sa propre racine, à côté de HNH build,
+        // puis choisi dans « Version du jeu ». Le jeu, les sauvegardes et les réglages des autres builds ne sont pas touchés.
+        async Task TelechargerAutreBuild(BuildDuJeu bj)
+        {
+            if (!MajParGitHubIci || E.Occupe || buildEnCours) return;
+            string racine = bj.Racine(E.Racine);
+            var m = new TelechargementBuild(new OptionsBuild { Racine = racine, RacineJeu = E.Racine, Build = bj.Cle, BuildPourPcNeuf = true });
+            EtatBuild r = await OperationBuild("Téléchargement de « " + bj.Nom + " »", true, (s, a) => m.Executer(s, a), "Pause");
+            if (r == null) return;
+            if (r.VersionInstallee.Length > 0 && (r.Etape == EtapeBuild.AJour || r.Etape == EtapeBuild.BuildInstalleJeuAbsent))
+            {
+                string reglage = InstallUnClic.ReglerAutreBuild(E.Racine, racine);
+                await TourDHorizon();
+                Dire("« " + bj.Nom + " » " + r.VersionInstallee + " est sur ce PC (" + reglage + ") : choisis-le dans « Version du jeu ».", "Bon");
+            }
+            else Dire(r.Message, r.Etape == EtapeBuild.Echec ? "Mauvais" : "Alerte");
         }
 
         // Le dossier d'installation d'un PC vierge : le même choix que pour le jeu (6.7), le jeu ira à côté.

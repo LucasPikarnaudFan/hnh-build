@@ -601,6 +601,33 @@ if ($pubGitHub) {
         if ($t -ne [long]$f.taille -or $h -ne $sha) { Arreter ('contenu abime dans la publication : ' + $f.chemin + " ; rien n'est envoye") }
         $liste.Add([pscustomobject]@{ Nom = $sha; Fichier = $cf; Taille = [long]$t; Quoi = [string]$f.chemin })
     }
+    # (1.6.1) Les autres builds de la meme publication (hnh-publication-<build>.json et .sig : "VODKA", plus tard "Build
+    # d'avant") : meme version, signature presente ; leurs contenus "depot" sont relus et s'ajoutent, une fois par empreinte
+    # (ceux de "VODKA" sont deja ceux de HNH build) ; leurs manifestes partent avant celui de HNH build, qui reste le dernier.
+    $autres = New-Object System.Collections.Generic.List[object]
+    foreach ($fa in @(Get-ChildItem -LiteralPath $pubGitHub -Filter 'hnh-publication-*.json' -File | Sort-Object Name)) {
+        $sa = [IO.Path]::ChangeExtension($fa.FullName, '.sig')
+        if (-not (Test-Path -LiteralPath $sa)) { Arreter ('publication sans signature : ' + $fa.Name + " ; rien n'est envoye") }
+        $ma = $null
+        try { $ma = [IO.File]::ReadAllText($fa.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { Arreter ('manifeste illisible : ' + $fa.Name + " ; rien n'est envoye") }
+        if ([string]$ma.version -ne [string]$mGh.version) { Arreter ($fa.Name + ' : version ' + [string]$ma.version + ' au lieu de ' + [string]$mGh.version + " ; rien n'est envoye") }
+        $null = Controle-Partage $ma $null "rien n'est envoye"
+        foreach ($f in @($ma.fichiers)) {
+            if ((Source-De $f) -ne 'depot') { continue }
+            $sha = [string]$f.sha256
+            if ($sha -cnotmatch '^[0-9a-f]{64}$') { Arreter ('empreinte illisible dans ' + $fa.Name + ' : ' + $f.chemin + " ; rien n'est envoye") }
+            if ($vus.ContainsKey($sha)) { continue }
+            $vus[$sha] = $true
+            $cf = Join-Path $pubGitHub $sha
+            if (-not (Test-Path -LiteralPath $cf)) { Arreter ('contenu absent de la publication : ' + $f.chemin + " ($sha, " + $fa.Name + ") ; rien n'est envoye") }
+            $t = (Get-Item -LiteralPath $cf).Length
+            $h = (Get-FileHash -LiteralPath $cf -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($t -ne [long]$f.taille -or $h -ne $sha) { Arreter ('contenu abime dans la publication : ' + $f.chemin + ' (' + $fa.Name + ") ; rien n'est envoye") }
+            $liste.Add([pscustomobject]@{ Nom = $sha; Fichier = $cf; Taille = [long]$t; Quoi = [string]$f.chemin })
+        }
+        $autres.Add([pscustomobject]@{ Nom = $fa.Name; Json = $fa.FullName; NomSig = [IO.Path]::GetFileName($sa); Sig = $sa })
+        Noter ('5 bis. autre build dans la publication : ' + $fa.Name + ' (' + @($ma.fichiers).Count + ' fichiers)')
+    }
     $actifs = $liste.ToArray()      # (@($liste) echoue sous PowerShell 5.1 : "Les types des arguments ne correspondent pas")
     $gpl = @(@($mGh.fichiers) | Where-Object { (Source-De $_) -eq 'depot' -and [string]$_.chemin -match '(?i)(^|/)vodka\.exe$' })
     if ($gpl.Count -gt 0 -and -not $Sources) { Arreter "vodka.exe (GPL-3.0) part dans la release : son code source correspondant doit partir avec lui (plan D7), -Sources <archive .zip> ; rien n'est envoye" }
@@ -609,7 +636,11 @@ if ($pubGitHub) {
         if (-not (Test-Path -LiteralPath $Sources) -or [IO.Path]::GetExtension($Sources) -ine '.zip') { Arreter "-Sources : une archive .zip qui existe : $Sources" }
         $argsAudit += @('--sources', $Sources)
     }
+    # (1.6.1, controle qualite de la 1.6.0, O3) Le SHA-256 de l'archive des sources, lu avant et apres son audit : il est
+    # relu juste avant son envoi (gh release upload), comme celui de chaque contenu.
+    $script:shaSources = if ($Sources) { (Get-FileHash -LiteralPath $Sources -Algorithm SHA256).Hash.ToLowerInvariant() } else { '' }
     $codeP = Lancer 'py' $argsAudit
+    if ($Sources -and (Get-FileHash -LiteralPath $Sources -Algorithm SHA256).Hash.ToLowerInvariant() -ne $script:shaSources) { Arreter "l'archive des sources a change pendant son audit : rien n'est ecrit sur GitHub" }
     Noter ("5 bis. audit de la publication " + [string]$mGh.version + $(if ($Sources) { ' et du code source' } else { '' }) + " : code $codeP (rapport audit-publication.json)")
     if ($codeP -ne 0) { Arreter 'l audit bloque un contenu de la publication : rien n est ecrit sur GitHub' }
     $codeN = Controle-Noms @('--paquet', $pubGitHub)
@@ -652,8 +683,12 @@ if ($GitHub) {
         # tout relu sur GitHub, puis publiee. Un fichier deja la avec la bonne taille (passage arrete plus tot) reste.
         $attendus = New-Object System.Collections.Generic.List[object]
         foreach ($x in $actifs) { $attendus.Add($x) }
-        if ($Sources) { $attendus.Add([pscustomobject]@{ Nom = [IO.Path]::GetFileName($Sources).Replace(' ', '.'); Fichier = $Sources; Taille = (Get-Item -LiteralPath $Sources).Length; Quoi = 'code source de vodka.exe' }) }
+        if ($Sources) { $attendus.Add([pscustomobject]@{ Nom = [IO.Path]::GetFileName($Sources).Replace(' ', '.'); Fichier = $Sources; Taille = (Get-Item -LiteralPath $Sources).Length; Quoi = 'code source de vodka.exe'; Sha = $script:shaSources }) }
         $attendus.Add([pscustomobject]@{ Nom = 'HNH.Launcher.exe'; Fichier = $exe; Taille = [long]$tailleExe; Quoi = 'HNH Launcher.exe' })
+        foreach ($x in $autres) {
+            $attendus.Add([pscustomobject]@{ Nom = $x.NomSig; Fichier = $x.Sig; Taille = (Get-Item -LiteralPath $x.Sig).Length; Quoi = 'signature' })
+            $attendus.Add([pscustomobject]@{ Nom = $x.Nom; Fichier = $x.Json; Taille = (Get-Item -LiteralPath $x.Json).Length; Quoi = 'manifeste' })
+        }
         $attendus.Add([pscustomobject]@{ Nom = 'hnh-publication.sig'; Fichier = $sigGh; Taille = (Get-Item -LiteralPath $sigGh).Length; Quoi = 'signature' })
         $attendus.Add([pscustomobject]@{ Nom = 'hnh-publication.json'; Fichier = $manifesteGh; Taille = (Get-Item -LiteralPath $manifesteGh).Length; Quoi = 'manifeste' })
         if ($null -eq $rel) {
@@ -671,6 +706,12 @@ if ($GitHub) {
             if ($deja.ContainsKey($x.Nom) -and $deja[$x.Nom] -eq [long]$x.Taille) { continue }
             if ($publiee) { Arreter ("la release $tag est deja publiee sans " + $x.Nom + " (" + $x.Quoi + ") ou avec une autre taille : rien n'est remplace sur une release publiee") }
             if ($x.Nom -eq 'HNH.Launcher.exe') { Verifier-Exe 'juste avant gh release upload' }
+            # (1.6.1, O3) Un contenu (nomme par son SHA-256) ou l'archive des sources : relu par son SHA-256 juste avant l'envoi.
+            $shaAttendu = if ($x.PSObject.Properties['Sha'] -and $x.Sha) { [string]$x.Sha } elseif ([string]$x.Nom -match '^[0-9a-f]{64}$') { [string]$x.Nom } else { '' }
+            if ($shaAttendu) {
+                $shaVu = if (Test-Path -LiteralPath $x.Fichier) { (Get-FileHash -LiteralPath $x.Fichier -Algorithm SHA256).Hash.ToLowerInvariant() } else { 'absent' }
+                if ($shaVu -ne $shaAttendu) { Arreter ($x.Quoi + ' (' + $x.Nom + ") a change depuis l'audit : sha256 $shaVu au lieu de $shaAttendu ; la release $tag reste en brouillon, rien d'autre n'est envoye") }
+            }
             $spec = $x.Fichier + $(if ($x.Nom -eq 'HNH.Launcher.exe') { '#HNH Launcher.exe' } else { '' })
             $c = Lancer $Gh @('release', 'upload', $tag, $spec, '--repo', $Depot, '--clobber') -Muet
             if ($c -ne 0) { Arreter ("gh release upload a echoue (code $c) pour " + $x.Nom + ' (' + $x.Quoi + ') : ' + (Masquer ((@($script:Erreurs) + @($script:Sortie)) -join ' ')) + " ; la release $tag reste en brouillon") }

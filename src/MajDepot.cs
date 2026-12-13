@@ -360,6 +360,13 @@ namespace Hnh
 
         // ---------- La version en place ----------
 
+        // (1.6.1, revue de la 1.6.0, N1) La liste des fichiers en place est là, mais illisible : Installee rend null, et
+        // « Télécharger le build » la refait (chaque fichier comparé par son empreinte, seuls les différents téléchargés).
+        public static bool InstalleeIllisible(string racine)
+        {
+            return File.Exists(Path.Combine(DossierInstallee(racine), ManifestePublication.NomFichier)) && Installee(racine) == null;
+        }
+
         public static PublicationLocale Installee(string racine)
         {
             string d = DossierInstallee(racine);

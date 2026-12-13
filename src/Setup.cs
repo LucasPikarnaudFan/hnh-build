@@ -45,6 +45,7 @@ namespace Hnh
         public string Message = "";
         public string Dossier = "", Zip = "";
         public ManifestePublication M;
+        public ManifestePublication MVodka;     // (1.6.1) le manifeste « VODKA » de la même publication, ou null
         public readonly List<string> Laisses = new List<string>();   // fichiers de notre build qui restent sur ce PC, avec la raison
         public readonly List<string> Refus = new List<string>();
         public long TailleZip;
@@ -63,6 +64,8 @@ namespace Hnh
         // shader-replace (tiré du jeu ; le classement de VODKA 0.6.3 met ses 163 fichiers en « partage », et dans le
         // doute un fichier y reste) et les 3 DLL du runtime Visual C++ posées à côté de vodka.exe (H2 : le runtime de
         // Windows d'abord, sinon le lien officiel de Microsoft). publier.ps1 refuse une publication où l'un d'eux change.
+        // (1.6.1, règle 33) Ce sont les candidats : Publication.Annoter met en « depot » ceux qui sont identiques à la release
+        // officielle de VODKA (VodkaOfficiel) et le runtime Visual C++ signé par Microsoft ; seul le reste demeure « partage ».
         public static List<string> CheminsDuPartage(IEnumerable<string> chemins, string racineVodka)
         {
             string sr = racineVodka + "shader-replace/";
@@ -81,6 +84,32 @@ namespace Hnh
             { "vodka-launcher.exe", "programme de VODKA : pas à nous" },
             { "vodka-setup.exe", "programme de VODKA : pas à nous" }
         };
+
+        // (1.6.1) « VODKA » : le dossier VODKA tel que son auteur le publie (vodka.exe de la release officielle), avec les mêmes
+        // runtimes et notices, dans sa propre racine (outil\vodka-officiel), en un second manifeste signé de la même publication
+        // (hnh-publication-vodka.json) : ses contenus sont ceux de HNH build, rien de plus ne s'envoie. Si vodka.exe est notre
+        // build (BUILD.txt), « VODKA » n'est pas dans cette publication (il faudra y mettre le vodka.exe officiel).
+        static ManifestePublication PreparerVodka(OptionsSetup o, Dictionary<string, string> fichiers, string racineVodka, string sortie, BilanSetup b, CancellationToken arret)
+        {
+            string prefixe = InstallUnClic.PaquetVodka.Replace('\\', '/') + "/", exeVodka;
+            if (!fichiers.TryGetValue(racineVodka + "vodka.exe", out exeVodka) || !VodkaOfficiel.Contient(Hachage.Fichier(exeVodka, null, arret)))
+            {
+                b.Laisses.Add(Builds.Vodka.Manifeste + " : vodka.exe n'est pas celui de la release officielle de VODKA : « VODKA » n'est pas dans cette publication");
+                return null;
+            }
+            var fv = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> kv in fichiers)
+                if (kv.Key.StartsWith(prefixe, StringComparison.Ordinal)) fv[kv.Key.Substring(prefixe.Length)] = kv.Value;
+            BilanPublication pv = Publication.Preparer(new OptionsPublication
+            {
+                Fichiers = fv, Sortie = sortie, Version = o.Version, Precedente = o.Precedente ?? "", Base = "VODKA 0.6.3 (tel que publié par son auteur)",
+                Signer = o.Signer, DossierJeu = o.DossierJeu, CheminsDuPartage = CheminsDuPartage(fv.Keys, "VODKA/"),
+                NomManifeste = Builds.Vodka.Manifeste, NomSignature = Builds.Vodka.Signature
+            }, arret);
+            b.Refus.AddRange(pv.Refus);
+            if (!pv.Reussi) throw new InvalidOperationException("publication « VODKA » refusée : " + pv.Message);
+            return pv.M;
+        }
 
         // Le runtime Visual C++ redistribuable de Visual Studio (le plus récent), ou null.
         public static string TrouverRedistVc()
@@ -217,7 +246,9 @@ namespace Hnh
                     "Runtime Microsoft Visual C++ 2015-2022 (x64), version " + vVc + " : " + string.Join(", ", InstallUnClic.RuntimeVodka) + ".\r\n"
                     + "(c) Microsoft Corporation. Fichiers redistribuables de Microsoft Visual Studio 2022 (liste REDIST, deploiement a cote du programme),\r\n"
                     + "copies tels quels depuis le dossier VC\\Redist de Visual Studio. Ils servent a vodka.exe et restent soumis aux termes\r\n"
-                    + "de licence de Microsoft Visual Studio 2022 ; la GPL de VODKA ne s'y applique pas.\r\n", new UTF8Encoding(false));
+                    + "de licence de Microsoft Visual Studio 2022 ; la GPL de VODKA ne s'y applique pas.\r\n"
+                    + "Signataire Authenticode, pour information : " + string.Join(", ", InstallUnClic.RuntimeVodka.Select(n => n + " : " + (Authenticode.Signataire(Path.Combine(redist, n)) ?? "aucun"))) + ".\r\n",
+                    new UTF8Encoding(false));
                 fichiers[racineVodka + "licenses/VCRUNTIME-NOTICE.txt"] = notice;
                 string build = Lire(Path.Combine(vodka, "BUILD.txt"));
                 Match commit = Regex.Match(build, @"commit\s+([0-9a-f]{7,40})", RegexOptions.IgnoreCase);
@@ -260,6 +291,7 @@ namespace Hnh
                 b.Refus.AddRange(p.Refus);
                 if (!p.Reussi) throw new InvalidOperationException("publication refusée : " + p.Message);
                 b.M = p.M;
+                b.MVodka = PreparerVodka(o, fichiers, racineVodka, Path.Combine(paquet, o.Version), b, arret);
 
                 // 4. Le programme d'installation (le launcher lui-même) et le guide.
                 File.Copy(exe, Path.Combine(dossier, NomExe), true);

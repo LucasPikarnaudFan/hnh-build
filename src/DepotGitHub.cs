@@ -454,6 +454,8 @@ namespace Hnh
     sealed class DepotGitHub : ISourceDepot
     {
         public const string NomSignature = ManifestePublication.NomSignature;
+        // (1.6.1) Le manifeste et la signature du build lu (Builds) : hnh-publication.json pour HNH build.
+        public string NomManifeste = ManifestePublication.NomFichier, NomSignatureBuild = NomSignature;
         public const int BudgetDemarrageMs = 5000;
         const long ReponseApiMax = 8L * 1024 * 1024;
 
@@ -520,6 +522,27 @@ namespace Hnh
         public string PageReleases { get { return depot.Length == 0 ? "" : adresses.Web.TrimEnd('/') + "/" + depot + "/releases"; } }
 
         Uri Web(string suite) { return new Uri(adresses.UriWeb, depot + "/" + suite); }
+
+        // (1.6.1, M1) La résolution DNS, remplaçable par un essai (un DNS muet : une tâche qui ne finit jamais).
+        public static Func<string, System.Threading.Tasks.Task<IPAddress[]>> Resoudre = Dns.GetHostAddressesAsync;
+
+        // Vrai si le nom se résout, ou échoue franchement, avant « ms » ; faux si le DNS ne répond pas à temps. Une adresse IP
+        // et la boucle locale ne passent pas par le DNS. Un échec franc est laissé à la demande elle-même, qui dit pourquoi.
+        static bool ParProxy(Uri u)
+        {
+            try { IWebProxy px = WebRequest.DefaultWebProxy; return px != null && !u.IsLoopback && !px.IsBypassed(u); }
+            catch (Exception e) when (e is InvalidOperationException || e is NotSupportedException || e is System.Security.SecurityException) { return false; }
+        }
+
+        static bool NomResolu(string hote, int ms, CancellationToken arret)
+        {
+            IPAddress ip;
+            if (string.IsNullOrEmpty(hote) || IPAddress.TryParse(hote, out ip) || string.Equals(hote, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+            try { return Resoudre(hote).Wait(ms, arret); }
+            catch (AggregateException) { return true; }
+            catch (System.Net.Sockets.SocketException) { return true; }
+            catch (ArgumentException) { return true; }
+        }
         Uri Api(string suite) { return new Uri(adresses.UriApi, suite); }
         static string Esc(string segment) { return Uri.EscapeDataString(segment); }
 
@@ -561,6 +584,14 @@ namespace Hnh
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(arret))
             {
                 if (BudgetMs > 0) budget.CancelAfter(BudgetMs);
+                // (1.6.1, revue de la 1.6.0, M1) Un GetResponse synchrone ne s'arrête pas pendant la résolution DNS (15 s et plus
+                // avec un DNS muet) : le nom de GitHub se résout d'abord, dans le même budget. Avec un proxy du système, c'est lui
+                // qui résout le nom : pas de résolution ici.
+                if (BudgetMs > 0 && !ParProxy(adresses.UriWeb) && !NomResolu(adresses.UriWeb.DnsSafeHost, BudgetMs, arret))
+                {
+                    Noter(DiagnosticGitHub.Injoignable, "le nom de GitHub ne se résout pas en " + (BudgetMs / 1000.0).ToString("0.#", Texte.Fr) + " s (DNS muet)");
+                    throw new DepotInjoignable(Raison);
+                }
                 try { return DerniereSansCompte(budget.Token); }
                 catch (OperationCanceledException) when (!arret.IsCancellationRequested)
                 {
@@ -594,7 +625,7 @@ namespace Hnh
         PublicationDistante DerniereSansCompte(CancellationToken arret)
         {
             // 1. Sans compte. (Une seule demande, sans suivre : sa redirection donne l'étiquette de la release.)
-            Uri derniere = Web("releases/latest/download/" + ManifestePublication.NomFichier);
+            Uri derniere = Web("releases/latest/download/" + NomManifeste);
             string etiquette = null;
             byte[] manifeste = null;
             Compter(derniere);
@@ -603,21 +634,21 @@ namespace Hnh
                 if (Http.EstRedirection(r.Statut))
                 {
                     Uri suite = Http.Suite(r);
-                    etiquette = EtiquetteDe(suite, ManifestePublication.NomFichier);
+                    etiquette = EtiquetteDe(suite, NomManifeste);
                     if (etiquette == null) manifeste = LireSansCompte(suite, ManifestePublication.TailleMax, arret, false);
                 }
                 else if (r.Statut == 200) manifeste = r.Lire(ManifestePublication.TailleMax);
                 else if (r.Statut == 404) return DerniereAvecCompte(arret);
                 else throw Http.Erreur(r, "dernière publication");
             }
-            if (manifeste == null) manifeste = LireSansCompte(Web("releases/download/" + Esc(etiquette) + "/" + ManifestePublication.NomFichier), ManifestePublication.TailleMax, arret, false);
+            if (manifeste == null) manifeste = LireSansCompte(Web("releases/download/" + Esc(etiquette) + "/" + NomManifeste), ManifestePublication.TailleMax, arret, false);
             if (manifeste == null)
             {
                 Noter(DiagnosticGitHub.SansPublication, "la release « " + etiquette + " » ne contient pas de publication HNH build");
                 throw new DepotInjoignable(Raison);
             }
             if (etiquette == null) etiquette = EtiquetteDuManifeste(manifeste);
-            byte[] signature = LireSansCompte(Web("releases/download/" + Esc(etiquette) + "/" + NomSignature), Signatures.TailleSignatureMax, arret, false);
+            byte[] signature = LireSansCompte(Web("releases/download/" + Esc(etiquette) + "/" + NomSignatureBuild), Signatures.TailleSignatureMax, arret, false);
             Noter(DiagnosticGitHub.Public, "release « " + etiquette + " »");
             return new PublicationDistante { Nom = etiquette, Manifeste = manifeste, Signature = signature };
         }
@@ -699,13 +730,13 @@ namespace Hnh
             Dictionary<string, long> table = LireActifs(Json.Liste(rel, "assets"));
             lock (verrou) { actifs[etiquette] = table; releases[etiquette] = idRelease; }
             long idM, idS;
-            if (!table.TryGetValue(ManifestePublication.NomFichier, out idM))
+            if (!table.TryGetValue(NomManifeste, out idM))
             {
                 Noter(DiagnosticGitHub.SansPublication, "la release « " + etiquette + " » ne contient pas de publication HNH build");
                 throw new DepotInjoignable(Raison);
             }
             byte[] manifeste = LireActif(idM, jeton, ManifestePublication.TailleMax, arret);
-            byte[] signature = table.TryGetValue(NomSignature, out idS) ? LireActif(idS, jeton, Signatures.TailleSignatureMax, arret) : null;
+            byte[] signature = table.TryGetValue(NomSignatureBuild, out idS) ? LireActif(idS, jeton, Signatures.TailleSignatureMax, arret) : null;
             Noter(DiagnosticGitHub.AvecJeton, "release « " + etiquette + " », par l'API avec la connexion de ce PC");
             return new PublicationDistante { Nom = etiquette, Manifeste = manifeste, Signature = signature };
         }

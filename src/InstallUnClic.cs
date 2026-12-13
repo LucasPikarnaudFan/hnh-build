@@ -190,10 +190,22 @@ namespace Hnh
             catch { return false; }
         }
 
+        // (1.6.1) HNH build depuis GitHub, dans l'installation en un clic. GitHub injoignable ou une erreur : le jeu reste
+        // installé, et la phrase dit où reprendre (onglet « Télécharger le build », le téléchargement reprend où il en était).
+        static string HnhBuildDepuisGitHub(string dest, Suivi suivi, CancellationToken arret)
+        {
+            EtatBuild e = new TelechargementBuild(new OptionsBuild { Racine = dest, BuildPourPcNeuf = true }).Executer(suivi, arret);
+            arret.ThrowIfCancellationRequested();
+            if (e.Erreur == ErreurBuild.Aucune && e.VersionInstallee.Length > 0
+                && (e.Etape == EtapeBuild.AJour || e.Etape == EtapeBuild.BuildInstalleJeuAbsent || e.Etape == EtapeBuild.LauncherAMettreAJour))
+                return "HNH build " + e.VersionInstallee + " installé depuis GitHub";
+            return "HNH build n'est pas encore là (" + e.Message.TrimEnd('.') + ") : il reprendra où il en était par l'onglet « Télécharger le build »";
+        }
+
         // D'où vient HNH build quand il manque. 1.6.0 : rien d'un autre PC ; les mises à jour viennent de GitHub, mais le build
         // sur un PC neuf seulement avec la 1.6.1 (interrupteur BuildPourPcNeuf, coupé).
         // (Revue de la 1.6.0, M5 : plus aucun pack n'est fait depuis la décision I.)
-        public const string HnhBuildViendra = "Sur un PC neuf, ce launcher installe le jeu, mais pas encore HNH build : il viendra de la page GitHub du projet avec la 1.6.1 (un pack HNH-Setup déjà sur ce PC marche aussi).";
+        public const string HnhBuildViendra = "Sur un PC neuf, ce launcher installe le jeu, puis HNH build depuis la page GitHub du projet, tout seul (un pack HNH-Setup déjà sur ce PC marche aussi).";
         // La taille de HNH build quand le pack n'est pas là pour la dire : estimation (la publication du
         // 12 déc. 2026 fait environ 240 Mo).
         public const long CoucheParDefaut = 512L * 1024 * 1024;
@@ -587,6 +599,13 @@ namespace Hnh
             }
             if (m == null)
             {
+                // (1.6.1, consigne du joueur du 13 déc.) Sur un PC neuf, HNH build est choisi et vient de GitHub tout seul, juste
+                // après le jeu, sans clic de plus : ses contenus « depot » de la release, les runtimes de tiers de leur source officielle.
+                if (paquet == null && !File.Exists(vodka) && !EntrePc.Permis && VuePrincipale.MajParGitHub && VuePrincipale.BuildPourPcNeuf)
+                {
+                    phrases.Add(HnhBuildDepuisGitHub(dest, suivi, arret));
+                    return string.Join(" ; ", phrases) + ".";
+                }
                 if (paquet == null)
                 {
                     phrases.Add(File.Exists(vodka) ? "HNH build est déjà là (pas de pack HNH-Setup à côté du launcher)"
@@ -706,6 +725,19 @@ namespace Hnh
             if (!Chemins.Memes(rg.Installation, dest)) { rg.Installation = dest; rg.Enregistrer(); }
             phrases.Add("le launcher retient cette installation");
             return string.Join(" ; ", phrases) + ".";
+        }
+
+        // (1.6.1) Un autre build VODKA téléchargé à côté de HNH build (« VODKA », outil\vodka-officiel) : le dossier du jeu et le
+        // profil de ce PC, comme pour HNH build. Rien d'autre : ni la partie, ni les touches, ni les réglages des autres builds.
+        public static string ReglerAutreBuild(string dest, string paquet)
+        {
+            var phrases = new List<string>();
+            string jeu = Path.Combine(dest, InstallJeu.DossierJeu);
+            Publication.EcrireAtomique(Path.Combine(paquet, "game-dir.txt"), new UTF8Encoding(false).GetBytes(jeu + "\r\n"));
+            phrases.Add("il sait où est le jeu");
+            try { phrases.Add(ProfilPc.Ecrire(paquet, () => Materiel(() => Diagnostiquer.Faire(dest)))); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { phrases.Add("profil de ce PC non écrit (" + e.Message + ")"); }
+            return string.Join(" ; ", phrases);
         }
 
         // ---------- Le matériel de ce PC ----------

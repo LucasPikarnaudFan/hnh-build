@@ -76,7 +76,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ici = Split-Path -Parent $MyInvocation.MyCommand.Path
-$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle')
+$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle', 'reel')
 $Etapes = @($Etapes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 foreach ($e in $Etapes) { if ($connues -notcontains $e) { Write-Host "Etape inconnue : $e (connues : $($connues -join ', '))"; exit 2 } }
 
@@ -1333,6 +1333,33 @@ function Etape-GitHub {
     Verif 'essais du build depuis GitHub (faux GitHub, boucle locale)' ($code -eq 0) ('code {0} (le nombre de controles en echec ; -999 : delai depasse)' -f $code)
 }
 
+# Tache 119 : le vrai GitHub (depot public, lecture seule, sans compte ni jeton), avec la publication en ligne. Jamais dans
+# la liste par defaut : seulement -Etapes reel. Le moteur : cet arbre compile en 1.6.0 ; l'ancienne publication : celle du
+# PC qui publie (lue seulement, copiee sur D:) ; le PC d'essai sur D:, sans outil\gh.
+function Etape-Reel {
+    Titre 'Le vrai GitHub : mise a jour d''un PC en 1.5.x par le lien, puis par le moteur de la 1.6.0 (essai-160.exe --essai-github-reel)'
+    if (-not (Test-Path -LiteralPath 'D:\')) { Note '  pas de disque D: : etape non faite'; return }
+    $v160 = Join-Path $racineEssai 'v160'
+    $code = Invoke-Compilation '1.6.0' $v160 '' -sansEssais -trace 'compilation-1.6.0.txt'
+    if ($code -ne 0) { Verif 'cet arbre compile en 1.6.0' $false "code $code"; return }
+    Note ('  cet arbre compile en 1.6.0 : ' + (Sha (Join-Path $v160 'HNH Launcher.exe')))
+    $e160 = Build-Essai160 $ici $v160
+    if (-not $e160) { Verif 'programme d''essai essai-160.exe compile' $false; return }
+    $pair = Build-Pair152
+    $d = 'D:\HNH-essais\github-reel-1.6.0\hnh-launcher-essai-reel'
+    if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+    New-Item -ItemType Directory -Path $d -Force | Out-Null
+    $a = '--essai-github-reel --dossier "' + $d + '" --anciennes "C:\GTA6-PC\maj-hnh\publications" --exe-160 "' + (Join-Path $v160 'HNH Launcher.exe') + '"'
+    if ($pair) {
+        $a += ' --pair-152 "' + $pair + '"'
+        $exe152 = Join-Path (Split-Path (Split-Path (Split-Path $pair))) 'sortie\HNH Launcher.exe'
+        if (Test-Path -LiteralPath $exe152) { $a += ' --exe-152 "' + $exe152 + '"' }
+    }
+    $code = Start-Cache $e160 $a 3600
+    Show-Resultat (Join-Path $d 'essai-github-reel-resultat.txt') (Join-Path $resultats 'essai-github-reel-resultat.txt')
+    Verif 'essai sur le vrai GitHub' ($code -eq 0) ('code {0} (le nombre de controles en echec ; -999 : delai depasse)' -f $code)
+}
+
 function Etape-Copie {
     Titre 'La copie du jeu par le reseau, en boucle locale (essai-160.exe --essai-copie-reseau)'
     if ((Lire (Join-Path $ici 'src\Partage.cs')) -notmatch 'class ServeurPartage') { Note '  decision I : plus de partage dans cet arbre (src\Partage.cs sans ServeurPartage) : etape sans objet'; return }
@@ -1424,6 +1451,7 @@ foreach ($e in $connues) {
             'copie' { Etape-Copie }
             'textes' { Etape-Textes }
             'controle' { Etape-Controle }
+            'reel' { Etape-Reel }
         }
     } catch {
         Verif "etape $e" $false ("erreur du script : " + $_.Exception.Message + ' (' + $_.InvocationInfo.ScriptLineNumber + ')')
