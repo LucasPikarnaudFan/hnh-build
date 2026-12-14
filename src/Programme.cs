@@ -207,6 +207,11 @@ namespace Hnh
                     return code;
                 }
 
+                // (1.7.1) Une copie du launcher restée ailleurs (le Bureau...) lance celui de l'installation s'il est plus récent,
+                // avec les mêmes demandes, puis se ferme (CopieLauncher : aucun fichier touché).
+                string relance = Relance(a);
+                if (CopieLauncher.Rediriger(a, relance + (a.A("jouer") ? (relance.Length > 0 ? " " : "") + "--jouer" : ""))) return 0;
+
                 // La fenêtre. Une seule à la fois : une seconde demande montre la première.
                 bool seule;
                 using (var verrou = new Mutex(true, "HNH-Launcher-fenetre", out seule))
@@ -225,6 +230,8 @@ namespace Hnh
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                     var f = new Fenetre();
                     Horizon.Contexte(f.Vue.E, a);
+                    string depuisCopie = Environment.GetEnvironmentVariable(CopieLauncher.Variable);
+                    if (!string.IsNullOrEmpty(depuisCopie)) Journal.Info("Ouvert à la place de la copie « " + depuisCopie + " », plus ancienne : c'est le launcher de l'installation qui s'ouvre.");
                     f.Vue.MessageDemarrage = MajLanceur.AuDemarrage(a, f.Vue.E.Reglages);
                     f.Vue.ArgumentsRelance = Relance(a);
                     f.Vue.ExeMateriel = a.Valeur("exe-materiel").Length > 0 ? a.Valeur("exe-materiel") : null;

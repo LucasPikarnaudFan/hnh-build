@@ -38,6 +38,11 @@
 #     la publication precedente refuse (plan H2) ; puis une release en brouillon, coupee pendant l'envoi, et sa
 #     reprise : les contenus "depot" nommes par leur SHA-256, HNH.Launcher.exe, la signature, le manifeste en
 #     dernier, publiee ensuite ; jamais un fichier "partage" ni "officiel".
+# 13. (1.7.1, revue de la 1.7.1, B1) l'ordre des publications : une publication du launcher dont la precedente est la
+#     derniere release ; une mise a jour du build seul passee avant (release et tag build-<nom> du meme nom, son tag
+#     seul, une autre derniere release, une autre publication de ce nom rangee) : refusee avant tout envoi, -Simuler le
+#     dit (code 1) ; le bon ordre : publiee avec --latest, relue comme la derniere, rangee dans -Racine ; relancee :
+#     rien de plus.
 # Apres le cas 5 : P2 (revue 68), la marche "Nouvelle version" a les memes gestes, mot pour mot, aux 4 endroits ou
 # on la lit sur un autre PC (la carte du launcher, LISEZMOI.html, les notes de la release, outil\gh\README-depot.md) ; P5,
 # l'instantane porte LICENSE (le texte de VODKA, a l'octet pres) et le README.md de outil\gh\README-depot.md.
@@ -140,6 +145,27 @@ function Page-Console {
 }
 function Trace { $f = Join-Path $etat 'trace.txt'; if (Test-Path -LiteralPath $f) { return @([IO.File]::ReadAllLines($f)) }; return @() }
 function Release([string]$tag) { $f = Join-Path $etat ('release-' + $tag + '.json'); if (Test-Path -LiteralPath $f) { return ([IO.File]::ReadAllText($f) | ConvertFrom-Json) }; return $null }
+# (1.7.1) Une release posee directement dans le faux GitHub, avec un manifeste ; $derniere : la seule "latest".
+function Marquer-Derniere([string]$tag) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $etat -Filter 'release-*.json')) {
+        $x = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json
+        $oui = ([string]$x.tagName -eq $tag)
+        if ($x.PSObject.Properties['isLatest']) { $x.isLatest = $oui } else { $x | Add-Member -NotePropertyName isLatest -NotePropertyValue $oui }
+        [IO.File]::WriteAllText($f.FullName, ($x | ConvertTo-Json -Depth 5), $utf8)
+    }
+}
+function Nouvelle-Release([string]$tag, [string]$manifeste, [bool]$derniere) {
+    $d = Join-Path $etat ('fichiers-' + $tag)
+    New-Item -ItemType Directory -Force $d | Out-Null
+    Copy-Item -LiteralPath $manifeste -Destination (Join-Path $d 'hnh-publication.json') -Force
+    $r = [pscustomobject]@{ tagName = $tag; isDraft = $false; isLatest = $false; url = ''; title = $tag; assets = @([pscustomobject]@{ name = 'hnh-publication.json'; label = ''; size = (Get-Item -LiteralPath $manifeste).Length; state = 'uploaded' }) }
+    [IO.File]::WriteAllText((Join-Path $etat ('release-' + $tag + '.json')), ($r | ConvertTo-Json -Depth 5), $utf8)
+    if ($derniere) { Marquer-Derniere $tag }
+}
+function Derniere-Release {
+    foreach ($f in @(Get-ChildItem -LiteralPath $etat -Filter 'release-*.json')) { $x = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json; if ($x.PSObject.Properties['isLatest'] -and $x.isLatest) { return [string]$x.tagName } }
+    return ''
+}
 function Dernier-Rapport([string]$version) { return (Get-ChildItem -LiteralPath $rapports -Directory | Where-Object { $_.Name -like ('v' + $version + '-*') } | Sort-Object Name | Select-Object -Last 1) }
 function Compte-Main { $r = @(G --git-dir $nu rev-list --count refs/heads/main); if ($r.Count) { return [int]([string]$r[0]).Trim() }; return -1 }
 
@@ -164,6 +190,8 @@ $commun = Premier -C $ici rev-parse --path-format=absolute --git-common-dir
 if (-not $commun) { Fatal "depot du launcher introuvable depuis $ici" }
 $avantRefs = (@(G --git-dir $commun for-each-ref refs/hnh) -join "`n")
 $avantPage = Page-Console
+$pubsReelles = 'C:\GTA6-PC\maj-hnh\publications-github'
+$avantPubsReelles = (@(Get-ChildItem -LiteralPath $pubsReelles -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join '|')
 Ecrire ('page de code de la console de l essai (entree/sortie) : ' + $avantPage)
 
 # 1. Le clone : la branche du worktree, puis le travail en cours (fichiers suivis modifies ou effaces, nouveaux
@@ -244,6 +272,20 @@ function Joindre($r, [string]$spec) {
     $r.assets = @(@($r.assets | Where-Object { $_ -and $_.name -ne $nom }) + $f)
     Add-Content -LiteralPath (Join-Path $etat ('ordre-' + $r.tagName + '.txt')) -Encoding UTF8 -Value $nom
 }
+function Toutes { return @(Get-ChildItem -LiteralPath $etat -Filter 'release-*.json' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json }) }
+# (1.7.1) La derniere release (latest) : celle-ci seule, comme GitHub pour une release qu'on vient de publier.
+function Derniere([string]$t) {
+    foreach ($x in @(Toutes)) {
+        $oui = ([string]$x.tagName -eq $t)
+        if ($x.PSObject.Properties['isLatest']) { $x.isLatest = $oui } else { $x | Add-Member -NotePropertyName isLatest -NotePropertyValue $oui }
+        Garder $x
+    }
+}
+if ($a.Count -ge 2 -and $a[0] -eq 'release' -and $a[1] -eq 'list') {
+    $l = @(Toutes | ForEach-Object { [pscustomobject]@{ tagName = $_.tagName; isDraft = [bool]$_.isDraft; isLatest = [bool]($_.PSObject.Properties['isLatest'] -and $_.isLatest); isPrerelease = $false } })
+    Write-Output (ConvertTo-Json -InputObject $l -Depth 3 -Compress)
+    exit 0
+}
 if ($a.Count -ge 2 -and $a[0] -eq 'auth' -and $a[1] -eq 'git-credential') {
     if ($a.Count -lt 3 -or $a[2] -ne 'get') { exit 0 }
     if ($env:HNH_ESSAI_GH_SANS_JETON -eq '1') { exit 1 }
@@ -256,6 +298,15 @@ if ($a.Count -ge 2 -and $a[0] -eq 'auth' -and $a[1] -eq 'git-credential') {
 if ($a.Count -lt 3 -or $a[0] -ne 'release') { Erreur ('faux gh : commande inconnue : ' + ($a -join ' ')) }
 $tag = $a[2]
 switch ($a[1]) {
+    'download' {
+        if ($null -eq (Lire $tag)) { Erreur 'release not found' }
+        $p = Option '--pattern'; $d = Option '--dir'
+        $f = Join-Path $etat ('fichiers-' + $tag + '\' + $p)
+        if (-not (Test-Path -LiteralPath $f)) { Erreur 'no assets match the file pattern' }
+        New-Item -ItemType Directory -Force $d | Out-Null
+        Copy-Item -LiteralPath $f -Destination (Join-Path $d $p) -Force
+        exit 0
+    }
     'view' {
         if (Marque 'alterer-exe') {
             $x = Get-ChildItem -LiteralPath $env:HNH_ESSAI_RAPPORTS -Recurse -Filter 'HNH Launcher.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -287,6 +338,7 @@ switch ($a[1]) {
         if ($a.Count -gt 3 -and -not $a[3].StartsWith('--')) { Joindre $r $a[3] }
         if (-not ($a -contains '--draft')) { $r.isDraft = $false }
         Garder $r
+        if (-not $r.isDraft) { Derniere $tag }
         Write-Output $r.url
         exit 0
     }
@@ -303,8 +355,11 @@ switch ($a[1]) {
     }
     'edit' {
         $r = Lire $tag; if ($null -eq $r) { Erreur 'release not found' }
-        if ($a -contains '--draft=false') { $r.isDraft = $false; Add-Content -LiteralPath (Join-Path $etat ('ordre-' + $tag + '.txt')) -Encoding UTF8 -Value 'PUBLIEE' }
-        Garder $r; Write-Output $r.url; exit 0
+        $publiee = $false
+        if ($a -contains '--draft=false') { $publiee = [bool]$r.isDraft; $r.isDraft = $false; Add-Content -LiteralPath (Join-Path $etat ('ordre-' + $tag + '.txt')) -Encoding UTF8 -Value 'PUBLIEE' }
+        Garder $r
+        if ($publiee -or ($a -contains '--latest')) { Derniere $tag }
+        Write-Output $r.url; exit 0
     }
 }
 Erreur ('faux gh : commande inconnue : ' + ($a -join ' '))
@@ -637,6 +692,8 @@ Ecrire-Publication $p20mauvaise 'HNH-2026.12.13.20' 'HNH-2026.12.13.19' @(@('HNH
 # (La precedente de la mauvaise est cherchee a cote d'elle, puis dans les publications rangees : la, dans pubs12.)
 Copy-Item -LiteralPath $p19 -Destination (Join-Path $pubs12 'mauvaise\HNH-2026.12.13.19') -Recurse -Force
 Ecrire-Publication $p20 'HNH-2026.12.13.20' 'HNH-2026.12.13.19' @(@('HNH Launcher.exe', $octetsExe, 'depot'), @('outil/vodka/VODKA/notes.txt', $notes12, 'depot'), @('outil/vodka/VODKA/shader-replace/rendu.txt', $partageA, 'partage'), @('outil/vodka/VODKA/officiel.txt', $officiel, 'officiel'))
+# (1.7.1, B1 : 5 ter lit la derniere release de GitHub ; ici, celle de la precedente HNH-2026.12.13.19.)
+Nouvelle-Release 'build-HNH-2026.12.13.19' (Join-Path $p19 'hnh-publication.json') $true
 $r = Publier '12b-partage-change' (@('-Version', '1.6.0', '-Publication', $p20mauvaise) + $communs)
 Verif ($r.Code -eq 1 -and $r.Texte.Contains('un fichier tire du jeu a change : il faut le correctif (plan H2)') -and $r.Texte -match 'shader-replace/rendu\.txt \(autre contenu\)') '12b. un fichier "partage" change depuis la publication precedente : refuse avec le message du plan H2, le fichier est nomme'
 Verif ((Ref $nu 'refs/tags/v1.6.0') -eq '' -and $null -eq (Release 'v1.6.0') -and (Ref $nu 'refs/heads/main') -eq $s2) '12b. rien d envoye : ni tag, ni release, main ne bouge pas'
@@ -674,6 +731,74 @@ if (Test-Path -LiteralPath $fOrdre12) { $ordre12 = @(Get-Content -LiteralPath $f
 Verif ($envois12 -eq 3 -and $ordre12.Count -ge 2 -and $ordre12[-1] -eq 'PUBLIEE' -and $ordre12[-2] -eq 'hnh-publication.json') ('12d. la reprise n envoie que les 3 fichiers qui manquent ; le manifeste en dernier, puis la release est publiee (' + ($ordre12 -join ' > ') + ')')
 Verif ((Ref $nu 'refs/tags/v1.6.0') -ne '' -and (Ref $nu 'refs/heads/main') -eq (Ref $nu 'refs/tags/v1.6.0') -and (Ref (Join-Path $clone '.git') 'refs/hnh/publie') -eq (Ref $nu 'refs/heads/main')) '12d. main et le tag v1.6.0 sur l instantane ; refs/hnh/publie a jour'
 
+Verif ($r.Code -eq 0 -and $r.Texte -match '5 ter\. ordre : la derniere release de GitHub \(build-HNH-2026\.12\.13\.19\) porte la precedente HNH-2026\.12\.13\.19' -and $r.Texte -match '6d\. la derniere release de GitHub est v1\.6\.0' -and (Derniere-Release) -eq 'v1.6.0' -and $r.Texte -match "6e\. essai : rien n'est range dans la vraie racine") '12d. (1.7.1, B1) avant l envoi, la derniere release porte la precedente ; apres, v1.6.0 est la derniere (relue) ; rien de range dans la vraie racine'
+
+# 13. (1.7.1, revue de la 1.7.1, B1) L'ordre des publications. Une publication du launcher 1.6.1 (HNH-2026.12.13.21),
+# dont la precedente HNH-2026.12.13.20 est celle de v1.6.0, la derniere release ; une racine d'essai (-Racine) dont
+# maj-hnh\publications-github porte HNH-2026.12.13.20.
+$racine13 = Join-Path $dossier 'racine-13'
+$pg13 = Join-Path $racine13 'maj-hnh\publications-github'
+New-Item -ItemType Directory -Force $pg13 | Out-Null
+Copy-Item -LiteralPath $p20 -Destination (Join-Path $pg13 'HNH-2026.12.13.20') -Recurse
+$communs13 = $communs + @('-Racine', $racine13)
+# 13a. L'exe de la 1.6.1 (refuse faute de manifeste, comme 12a : la compilation est deterministe).
+$vide13 = Join-Path $dossier 'publications-1.6.1\vide'
+New-Item -ItemType Directory -Force $vide13 | Out-Null
+$r = Publier '13a-exe-1.6.1' (@('-Version', '1.6.1', '-Publication', $vide13) + $communs13)
+$rap13 = Dernier-Rapport '1.6.1'
+$exe13 = if ($rap13) { Join-Path $rap13.FullName 'HNH Launcher.exe' } else { '' }
+if (-not $exe13 -or -not (Test-Path -LiteralPath $exe13)) { Fatal 'cas 13 : pas d exe 1.6.1 dans les rapports' }
+$octets13 = [IO.File]::ReadAllBytes($exe13)
+$p21 = Join-Path $dossier 'publications-1.6.1\HNH-2026.12.13.21'
+Ecrire-Publication $p21 'HNH-2026.12.13.21' 'HNH-2026.12.13.20' @(@('HNH Launcher.exe', $octets13, 'depot'), @('outil/vodka/VODKA/notes.txt', $notes12, 'depot'), @('outil/vodka/VODKA/shader-replace/rendu.txt', $partageA, 'partage'))
+$b21 = Join-Path $dossier 'build-seul\HNH-2026.12.13.21'
+Ecrire-Publication $b21 'HNH-2026.12.13.21' 'HNH-2026.12.13.20' @(@('HNH Launcher.exe', $octetsExe, 'depot'), @('outil/vodka/VODKA/notes.txt', $utf8.GetBytes("Notes du build seul.`n"), 'depot'), @('outil/vodka/VODKA/shader-replace/rendu.txt', $partageA, 'partage'))
+$b141 = Join-Path $dossier 'build-seul\HNH-2026.12.14.1'
+Ecrire-Publication $b141 'HNH-2026.12.14.1' 'HNH-2026.12.13.20' @(@('HNH Launcher.exe', $octetsExe, 'depot'), @('outil/vodka/VODKA/notes.txt', $utf8.GetBytes("Notes d un autre jour.`n"), 'depot'), @('outil/vodka/VODKA/shader-replace/rendu.txt', $partageA, 'partage'))
+$main13 = Ref $nu 'refs/heads/main'
+function Rien-Envoye13 { return ((Ref $nu 'refs/tags/v1.6.1') -eq '' -and $null -eq (Release 'v1.6.1') -and (Ref $nu 'refs/heads/main') -eq $main13) }
+Verif ((Derniere-Release) -eq 'v1.6.0' -and $r.Code -eq 1) ('13. depart : v1.6.0 (HNH-2026.12.13.20) est la derniere release ; 13a refuse faute de manifeste (' + $r.Code + ')')
+# 13b. Le mauvais ordre, le meme jour : la mise a jour du build seul du meme nom est passee avant (release et tag).
+Nouvelle-Release 'build-HNH-2026.12.13.21' (Join-Path $b21 'hnh-publication.json') $true
+G --git-dir $nu tag 'build-HNH-2026.12.13.21' $main13 | Out-Null
+$r = Publier '13b-build-seul-avant' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'la release build-HNH-2026\.12\.13\.21 existe deja sur GitHub' -and $r.Texte -match "rien n'est envoye" -and (Rien-Envoye13)) ('13b. le build seul du meme nom est passe avant : refuse avant tout envoi, avec un message clair (code ' + $r.Code + ')')
+# 13c. Son tag seul (sans release) : refuse.
+Remove-Item -LiteralPath (Join-Path $etat 'release-build-HNH-2026.12.13.21.json') -Force
+Marquer-Derniere 'v1.6.0'
+$r = Publier '13c-tag-seul' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'le tag build-HNH-2026\.12\.13\.21 existe deja sur GitHub' -and (Rien-Envoye13)) ('13c. le tag build-<nom> seul : refuse avant tout envoi (code ' + $r.Code + ')')
+# 13d. -Simuler le voit aussi (le tag, lu sans identifiants) : ATTENTION, code 1.
+$r = Publier '13d-simuler-tag' (@('-Version', '1.6.1', '-Simuler', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'la vraie publication refuserait : le tag build-HNH-2026\.12\.13\.21' -and (Rien-Envoye13)) ('13d. -Simuler : le tag du meme nom est vu, code 1 (' + $r.Code + ')')
+G --git-dir $nu tag -d 'build-HNH-2026.12.13.21' | Out-Null
+# 13e. Le mauvais ordre, un autre jour : un build seul plus recent est la derniere release.
+Nouvelle-Release 'build-HNH-2026.12.14.1' (Join-Path $b141 'hnh-publication.json') $true
+$r = Publier '13e-autre-derniere' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match "la derniere release de GitHub \(build-HNH-2026\.12\.14\.1, publication HNH-2026\.12\.14\.1\) n'est pas la precedente HNH-2026\.12\.13\.20" -and (Rien-Envoye13)) ('13e. une autre derniere release : refuse avant tout envoi (code ' + $r.Code + ')')
+Remove-Item -LiteralPath (Join-Path $etat 'release-build-HNH-2026.12.14.1.json') -Force
+Marquer-Derniere 'v1.6.0'
+# 13f. Une autre publication de ce nom deja rangee sur ce PC : refuse ; -Simuler le dit.
+Copy-Item -LiteralPath $b21 -Destination (Join-Path $pg13 'HNH-2026.12.13.21') -Recurse
+$r = Publier '13f-rangee-autre' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'une autre publication HNH-2026\.12\.13\.21 est deja rangee' -and (Rien-Envoye13)) ('13f. une autre publication du meme nom rangee : refuse avant tout envoi (code ' + $r.Code + ')')
+$r = Publier '13f-simuler' (@('-Version', '1.6.1', '-Simuler', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 1 -and $r.Texte -match 'la vraie publication refuserait \(une autre publication HNH-2026\.12\.13\.21 est rangee') ('13f. -Simuler le dit, code 1 (' + $r.Code + ')')
+Remove-Item -LiteralPath (Join-Path $pg13 'HNH-2026.12.13.21') -Recurse -Force
+# 13g. Le bon ordre : -Simuler rend 0 ; puis la publication part, publiee, derniere, rangee.
+$r = Publier '13g-simuler' (@('-Version', '1.6.1', '-Simuler', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 0 -and $r.Texte -match '5 ter\. Avant tout envoi' -and $r.Texte -match 'aucun tag build-\*' -and (Rien-Envoye13)) ('13g. -Simuler, le bon ordre : code 0, 5 ter dit ce qui sera lu (' + $r.Code + ')')
+$r = Publier '13g-bon-ordre' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+$rel13 = Release 'v1.6.1'
+$range13 = Join-Path $pg13 'HNH-2026.12.13.21\hnh-publication.json'
+Verif ($r.Code -eq 0 -and $null -ne $rel13 -and -not $rel13.isDraft -and (Derniere-Release) -eq 'v1.6.1' -and $r.Texte -match '5 ter\. ordre : la derniere release de GitHub \(v1\.6\.0\) porte la precedente HNH-2026\.12\.13\.20' -and $r.Texte -match '6d\. la derniere release de GitHub est v1\.6\.1') ('13g. le bon ordre : v1.6.1 publiee avec --latest, relue comme la derniere (code ' + $r.Code + ')')
+Verif (@(Trace | Where-Object { $_ -like 'release | edit | v1.6.1 |*' -and $_ -like '*| --draft=false | --latest ||*' }).Count -eq 1) '13g. gh release edit --draft=false --latest'
+Verif ((Test-Path -LiteralPath $range13) -and (Empreinte $range13) -eq (Empreinte (Join-Path $p21 'hnh-publication.json')) -and $r.Texte -match '6e\. publication rangee dans') '13g. la publication est rangee dans maj-hnh\publications-github de -Racine (la precedente de la suivante)'
+# 13h. La meme commande encore : la reprise, rien de plus.
+$up13 = @(Trace | Where-Object { $_ -like 'release | upload | v1.6.1 |*' }).Count
+$r = Publier '13h-reprise' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
+Verif ($r.Code -eq 0 -and $r.Texte -match 'porte deja la publication HNH-2026\.12\.13\.21 \(reprise\)' -and @(Trace | Where-Object { $_ -like 'release | upload | v1.6.1 |*' }).Count -eq $up13 -and (Derniere-Release) -eq 'v1.6.1' -and $r.Texte -match '6e\. publication deja rangee') ('13h. relancee : rien de plus, toujours la derniere, deja rangee (code ' + $r.Code + ')')
+
 # Partout.
 $fuites = @()
 foreach ($f in Get-ChildItem -LiteralPath $dossier -Recurse -File) {
@@ -688,6 +813,7 @@ Verif ((Empreinte $gitconfig) -eq $avantGlobal) 'configuration globale de git in
 $aides = @(G -C $clone config --local --get-regexp '^credential')
 Verif ($aides.Count -eq 0) 'aucune aide d identifiants ecrite dans la configuration du clone'
 Verif ((@(G --git-dir $commun for-each-ref refs/hnh) -join "`n") -eq $avantRefs) 'refs/hnh du depot du launcher inchanges'
+Verif ((@(Get-ChildItem -LiteralPath $pubsReelles -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join '|') -eq $avantPubsReelles) 'le vrai maj-hnh\publications-github inchange'
 $apresPage = Page-Console
 Verif ($apresPage -eq $avantPage) ('page de code de la console de l essai inchangee (' + $avantPage + ' avant, ' + $apresPage + ' apres)')
 Finir

@@ -12,6 +12,14 @@ Sur un PC neuf, ce launcher installe le jeu, puis HNH build (ce qui fait tourner
 
 Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier hnh-vodka-071-81e185e2-code-source.zip est le code source de notre vodka.exe (notre build sur VODKA 0.7.1, licence GPL-3.0) : nos changements, et l'adresse du code de VODKA 0.7.1 chez son auteur. Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
 
+## Dans la 1.7.1
+
+- **La config de chaque PC.** Au démarrage, le launcher lit la carte graphique (sa mémoire, comme VODKA la lit) et la RAM, et range le PC dans l'une des trois configs : GROSSE (2K natif, DLAA), MOYENNE (2K DLSS Qualité) ou BASSE (2K DLSS Équilibré, une image de plus). « Réglages du jeu », carte « Ce PC », montre la config, le matériel lu et la raison.
+- **Les préréglages de ce PC**, passés à HNH build : « carte 12 Go » sur une carte de 12 Go (plus de place libre dans la mémoire de la carte) et « PC 16 Go » sur un PC de 16 Go de RAM (un peu plus de RAM libre). L'image de la config est posée une seule fois ; ensuite, l'image reste ton choix, à chaque partie. « Revenir aux réglages d'origine » enlève les préréglages et remet l'image d'avant ; « Remettre les réglages conseillés » les remet. « VODKA » se lance toujours tel que son auteur le publie.
+- **Le PC principal ne change pas** : il reste en GROSSE, avec les réglages de ses parties mesurées.
+- **Les versions affichées sont lues dans ce qui est installé** : la carte « Version du jeu » dit la version de VODKA de chaque build, jamais un numéro écrit d'avance. La date de compilation de HNH build s'affiche de nouveau.
+- **Une copie du launcher restée ailleurs** (sur le Bureau, par exemple) ouvre le launcher installé quand il est plus récent qu'elle, à partir de cette version.
+
 ## Dans la 1.7.0
 
 - **VODKA 0.7.1 partout.** « HNH build » est notre build sur VODKA 0.7.1, avec toutes nos améliorations ; « VODKA » est VODKA 0.7.1 tel que son auteur le publie. Le launcher lit la version de VODKA dans ce qui est installé.
@@ -27,7 +35,7 @@ Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.j
 ## Dans la 1.6.1
 
 - **Un PC neuf reçoit HNH build tout seul.** L'installation en un clic installe le jeu (depuis ton disque, ton archive ou ton dossier), puis télécharge HNH build depuis cette page, juste après, sans clic de plus. Le jeu, lui, ne vient jamais de GitHub.
-- **Trois builds au choix**, carte « Version du jeu » : « HNH build » (notre build basé sur VODKA, choisi par défaut), « VODKA » (VODKA 0.6.3 officiel, tel que son auteur le publie : « Télécharger « VODKA » » le met à côté de HNH build) et « Build d'avant » (notre ancienne base, là où elle est déjà installée). Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
+- **Trois builds au choix**, carte « Version du jeu » : « HNH build » (notre build basé sur VODKA, choisi par défaut), « VODKA » (VODKA officiel, tel que son auteur le publie : « Télécharger « VODKA » » le met à côté de HNH build) et « Build d'avant » (notre ancienne base, là où elle est déjà installée). Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
 - **Tout ce que VODKA publie lui-même était sur cette page** (jusqu'à la 1.6.2) : les fichiers de sa release officielle, identiques octet pour octet, et le runtime Visual C++ de Microsoft avec sa notice de licence. Un fichier tiré du jeu sur un PC n'y est jamais.
 - Après une mise à jour, le launcher montre la vraie quantité téléchargée. Un fichier tiré du jeu qui est là mais faux est dit « abîmé ».
 

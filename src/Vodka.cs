@@ -46,18 +46,25 @@ namespace Hnh
     // Les images au choix du joueur (règle du 3 déc. ; règles 23 et 27 ; jouer.ps1 du banc, 12 déc.,
     // touches 1 à 4) : mêmes tailles, mêmes modes du DLSS, mêmes clés que le banc (1080, 1440, 4k,
     // 1440n ; 1440 par défaut). 1440n, le 2K natif (DLAA), est l'image du but (règle 27).
+    // (1.7.1) Une cinquième, 1440e, le 2K DLSS Équilibré : l'image de la config BASSE (configs.md, paragraphe 4 ;
+    // upscaler_mode = balanced, 0,58 dans crates\larp-game\src\settings.rs de VODKA). Le banc ne la connaît pas (jouer.ps1
+    // refuse un mot qu'il ne connaît pas) : elle n'est proposée que sur les autres PC, et le banc reçoit alors le
+    // 2K DLSS Qualité (PourLeBanc).
     sealed class ImageVodka
     {
         public readonly string Cle, Taille, Mode, Nom, Scene, Phrase;
         public readonly int Largeur, Hauteur;
+        public readonly bool Banc;      // jouer.ps1 la connaît (son -Image)
 
-        ImageVodka(string cle, string taille, string mode, string nom, string scene, string phrase)
+        ImageVodka(string cle, string taille, string mode, string nom, string scene, string phrase, bool banc = true)
         {
-            Cle = cle; Taille = taille; Mode = mode; Nom = nom; Scene = scene; Phrase = phrase;
+            Cle = cle; Taille = taille; Mode = mode; Nom = nom; Scene = scene; Phrase = phrase; Banc = banc;
             string[] t = taille.Split('x');
             Largeur = int.Parse(t[0], CultureInfo.InvariantCulture);
             Hauteur = int.Parse(t[1], CultureInfo.InvariantCulture);
         }
+
+        public const string CleEquilibre = "1440e";
 
         public static readonly ImageVodka[] Toutes =
         {
@@ -68,8 +75,16 @@ namespace Hnh
             new ImageVodka("4k", "3840x2160", "performance", "4K DLSS Performance", "1920 × 1080",
                 "Image en 3840 × 2160. Le jeu calcule la scène en 1920 × 1080 et le DLSS l'agrandit deux fois : la plus grande image, la plus lourde à agrandir et à afficher."),
             new ImageVodka("1440n", "2560x1440", "native", "2K natif (DLAA)", "2560 × 1440",
-                "Image en 2560 × 1440, calculée en entier : le DLSS lisse les bords sans agrandir (DLAA). C'est l'image du but (120 FPS natifs en 2K) : la plus nette en 2K, et la plus lourde des deux images 2K."),
+                "Image en 2560 × 1440, calculée en entier : le DLSS lisse les bords sans agrandir (DLAA). C'est l'image du but (120 FPS natifs en 2K) : la plus nette en 2K, et la plus lourde des images 2K."),
+            new ImageVodka(CleEquilibre, "2560x1440", "balanced", "2K DLSS Équilibré", "1485 × 835",
+                "Image en 2560 × 1440. Le jeu calcule la scène en 1485 × 835 et le DLSS l'agrandit : la plus légère des images 2K, un peu moins nette de près que le 2K DLSS Qualité. C'est l'image de la config BASSE.", false),
         };
+
+        // Les quatre que connaît le banc (jouer.ps1 -Image), dans son ordre.
+        public static readonly ImageVodka[] DuBanc = Toutes.Where(i => i.Banc).ToArray();
+
+        // L'image que reçoit le banc : celle-ci s'il la connaît, sinon celle par défaut (comme une image hors liste).
+        public static ImageVodka PourLeBanc(ImageVodka i) { return i != null && i.Banc ? i : De(ParDefaut); }
 
         public const string ParDefaut = "1440";      // jouer.ps1 : la mesure du but commence par le 2K DLSS Qualité
 
@@ -82,6 +97,7 @@ namespace Hnh
             else if (c == "1080p" || c == "1920x1080") c = "1080";
             else if (c == "2160" || c == "2160p" || c == "3840x2160") c = "4k";
             else if (c == "natif" || c == "2k-natif" || c == "2knatif" || c == "1440-natif" || c == "dlaa" || c == "2k-dlaa") c = "1440n";
+            else if (c == "equilibre" || c == "2k-equilibre" || c == "1440-equilibre" || c == "balanced" || c == "2k-balanced") c = CleEquilibre;
             return Toutes.FirstOrDefault(i => i.Cle == c);
         }
 
@@ -110,12 +126,16 @@ namespace Hnh
         // choix de chacun, à chaque partie.
         public static string Conseil(Diagnostic d)
         {
+            // (1.7.1) La config de ce PC d'abord (ConfigPc : la carte par DXGI, la RAM) ; sans config connue, la mémoire
+            // de la carte, comme avant.
+            ConfigPc c = d != null ? ConfigPc.De(d) : null;
+            if (c != null && c.Connue) return "Conseillé pour ce PC (config " + c.NomNiveau + ") : " + c.Image.Nom + ". C'est ton choix à chaque partie.";
             double go = MemoireCarteGo(d);
             if (go <= 0) return "Conseillé pour ce PC : 2K DLSS Qualité pour commencer (la mémoire de sa carte graphique n'est pas encore connue). C'est ton choix à chaque partie.";
             string carte = "carte de " + go.ToString("0", Texte.Fr) + " Go";
             if (go * 1073741824.0 < InstallUnClic.ProfilPc.VramSeriesX)
                 return "Conseillé pour ce PC (" + carte + ") : 2K DLSS Qualité ou 1080p DLAA, les plus légères pour sa carte ; la 4K et le 2K natif lui demandent plus de mémoire (estimation). C'est ton choix à chaque partie.";
-            return "Conseillé pour ce PC (" + carte + ") : les quatre images ; la plus légère est 2K DLSS Qualité. C'est ton choix à chaque partie.";
+            return "Conseillé pour ce PC (" + carte + ") : toutes les images ; les plus légères sont les 2K DLSS (Équilibré, puis Qualité). C'est ton choix à chaque partie.";
         }
     }
 
@@ -208,6 +228,16 @@ namespace Hnh
             catch { return ""; }
         }
 
+        // (1.7.1, chantier P4) Le launch-banc.ps1 de ce paquet pose LARP_HNH_PLACEMENT = '1' (ligne active, pas en
+        // commentaire) : la couche compte elle-même ses fils d'enregistrement d'après le processeur, et le launcher ne lui
+        // passe plus ceux de hnh-pc.ini (LancementVodka.Partie). « journal » ou « 0 » : rien ne change.
+        static readonly Regex LignePlacement = new Regex(@"^\s*\$env:LARP_HNH_PLACEMENT\s*=\s*['""]1['""]\s*(#.*)?$", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+        public bool PlacementHnh()
+        {
+            try { return File.Exists(Lanceur) && LignePlacement.IsMatch(File.ReadAllText(Lanceur)); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
+        }
+
         // La taille d'image de la dernière partie, lue dans logs\play.log (ligne « ui layout ... output
         // 2560x1440 » de VODKA) ; « » : pas encore joué, ou pas trouvée.
         public string DerniereTaille()
@@ -249,8 +279,24 @@ namespace Hnh
         // sans ça, « Partie de mesure (bateau) » rangerait la partie du joueur, et n'est pas proposée.
         public bool DepartSur;
         public string Erreur = "";
+        // (1.7.1) La config de ce PC (ConfigPc ; null : pas encore lue) et « Revenir aux réglages d'origine » (ses
+        // préréglages coupés, ReglagesAppli.ConfigAuto).
+        public ConfigPc Config;
+        public bool PrereglagesCoupes;
 
         public bool ModeVodka { get { return Actif != null; } }
+
+        // (1.7.1) Le PC du banc (le PC principal) : rien de la config n'y est appliqué ni écrit ; il reste en GROSSE, avec
+        // le profil verrouillé de ses parties mesurées.
+        public bool PcDuBanc { get { return BancJouer.Length > 0; } }
+
+        // (1.7.1) Les préréglages de ce PC passés au jeu pour ce paquet (K4, paragraphes 2 et 3) : HNH build seulement
+        // (« VODKA » reste tel que son auteur le publie), jamais sur le PC du banc, et rien après « réglages d'origine ».
+        public List<string> Prereglages(PaquetVodka p)
+        {
+            if (Config == null || PrereglagesCoupes || PcDuBanc || p == null || Vodka.BuildDe(p) != Builds.Hnh) return new List<string>();
+            return new List<string>(Config.Variables);
+        }
         public PaquetVodka De(string cle) { return Paquets.FirstOrDefault(p => p.Cle == cle); }
 
         // La partie de ce paquet passe par le banc (jouer.ps1 -Paquet -Image) : elle est mesurée (règle
@@ -375,18 +421,20 @@ namespace Hnh
             }
             catch (Exception e) { p.Manques.Add("game-dir.txt illisible : " + e.Message); }
             // BUILD.txt (notre build) : « commit 5ebc7a0b ; identifiant ... ; compile le 2026-12-12 16:31 ».
+            // (1.7.1, correctif) Toutes les lignes après la première, la première trouvée de chaque : le BUILD.txt du build
+            // installé sur le PC principal a son commit en ligne 2 et sa date en ligne 3 ; celui d'une publication, les deux
+            // en ligne 2.
             try
             {
                 string build = Path.Combine(dossier, "BUILD.txt");
                 if (File.Exists(build))
                 {
                     string[] l = File.ReadAllLines(build);
-                    if (l.Length > 1)
+                    for (int i = 1; i < l.Length && i < 40; i++)
                     {
-                        Match m = Regex.Match(l[1], @"commit\s+([0-9a-f]{6,40})", RegexOptions.IgnoreCase);
-                        if (m.Success) p.Commit = m.Groups[1].Value;
-                        m = Regex.Match(l[1], @"compile le\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", RegexOptions.IgnoreCase);
-                        if (m.Success) p.Compile = m.Groups[1].Value;
+                        Match m;
+                        if (p.Commit.Length == 0 && (m = Regex.Match(l[i], @"\bcommit\s+([0-9a-f]{6,40})\b", RegexOptions.IgnoreCase)).Success) p.Commit = m.Groups[1].Value;
+                        if (p.Compile.Length == 0 && (m = Regex.Match(l[i], @"compile le\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})", RegexOptions.IgnoreCase)).Success) p.Compile = m.Groups[1].Value;
                     }
                 }
             }
@@ -404,7 +452,7 @@ namespace Hnh
             return p;
         }
 
-        static string DateLisible(string iso)
+        internal static string DateLisible(string iso)
         {
             DateTime d;
             if (DateTime.TryParseExact(iso, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out d))

@@ -39,6 +39,12 @@ namespace Hnh
         // La base du jeu (Vodka.cs) : la clé d'un paquet VODKA (hnh-vodka, vodka...), « secours »
         // (l'ancienne base, outil\victory.exe), ou « » : le premier paquet VODKA prêt.
         public string BaseJeu = "";
+        // (1.7.1) La config de ce PC (ConfigPc) : « Revenir aux réglages d'origine » coupe ses préréglages (config_auto
+        // false) ; l'image de la config déjà posée (« niveau:clé », une fois par config) ; les lignes d'image de settings.ini
+        // d'avant (« resolution|upscaler|upscaler_mode », « » : pas de settings.ini), pour le retour.
+        public bool ConfigAuto = true;
+        public string ConfigImagePosee = "";
+        public string ImageAvantConfig = "";
 
         public static string Fichier { get { return Path.Combine(Chemins.DonneesAppli, "reglages.json"); } }
 
@@ -69,6 +75,9 @@ namespace Hnh
                 r.CodeReseau = Json.Txt(o, "code_reseau", "") ?? "";
                 r.SourceReseauIp = Json.Txt(o, "source_reseau_ip", "") ?? "";
                 r.BaseJeu = Json.Txt(o, "base_jeu", "") ?? "";
+                r.ConfigAuto = Json.Bool(o, "config_auto") ?? true;
+                r.ConfigImagePosee = Json.Txt(o, "config_image_posee", "") ?? "";
+                r.ImageAvantConfig = Json.Txt(o, "image_avant_config", "") ?? "";
             }
             catch (Exception e)
             {
@@ -98,6 +107,9 @@ namespace Hnh
                 o["code_reseau"] = CodeReseau ?? "";
                 o["source_reseau_ip"] = SourceReseauIp ?? "";
                 o["base_jeu"] = BaseJeu ?? "";
+                o["config_auto"] = ConfigAuto;
+                o["config_image_posee"] = ConfigImagePosee ?? "";
+                o["image_avant_config"] = ImageAvantConfig ?? "";
                 Directory.CreateDirectory(Chemins.DonneesAppli);
                 string tmp = Fichier + ".tmp";
                 File.WriteAllText(tmp, Json.Ecrire(o), new UTF8Encoding(false));

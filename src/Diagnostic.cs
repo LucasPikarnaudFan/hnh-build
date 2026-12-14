@@ -246,6 +246,8 @@ namespace Hnh
         public long RamInstallee, RamUtilisable, RamLibre;
         public readonly List<CarteGraphique> Cartes = new List<CarteGraphique>();
         public CarteGraphique Choisie;
+        // (1.7.1) La carte que DXGI donne en premier, comme VODKA la choisit, et sa mémoire dédiée (ConfigPc) ; null : pas lue.
+        public Dxgi.Carte CarteDx;
         public string Installation = "";
         public bool InstallationPresente;
         public string VolumeInstallation = "", VolumeDonnees = "";
@@ -309,6 +311,9 @@ namespace Hnh
                     + (c.Pilote != c.PiloteWindows && c.PiloteWindows.Length > 0 ? " (" + c.PiloteWindows + " pour Windows)" : "") + (c.PiloteDate.HasValue ? " du " + c.PiloteDate.Value.ToString("dd/MM/yyyy", Texte.Fr) : ""));
             }
             if (Cartes.Count == 0) sb.AppendLine("  Carte graphique: aucune trouvée");
+            sb.AppendLine("  Carte (DXGI)   : " + (CarteDx != null ? CarteDx.Nom + ", " + Texte.Go(CarteDx.Memoire) + " de mémoire dédiée (ordre « " + CarteDx.Ordre + " », celle que prend VODKA)" : "non lue"));
+            ConfigPc config = ConfigPc.De(this);
+            sb.AppendLine("  Config du PC   : " + config.Phrase() + (config.NomsPrereglages().Count > 0 ? " Préréglages : " + string.Join(" et ", config.NomsPrereglages()) + "." : ""));
             sb.AppendLine("  DirectX 12     : " + (Outil.Disponible
                 ? "niveau " + Vide(Outil.NiveauDx12) + ", shader model " + Vide(Outil.ModeleShaders) + ", mesh shaders : " + OuiNon(Outil.MeshShaders) + ", DX12 Ultimate : " + OuiNon(Outil.Ultimate) + ", Resizable BAR : " + OuiNon(Outil.ResizableBar ?? Outil.GpuUploadHeaps)
                 : "non vérifié avec cette version de l'outil"));
@@ -347,6 +352,11 @@ namespace Hnh
                     .Avec("pilote_date", c.PiloteDate.HasValue ? c.PiloteDate.Value.ToString("yyyy-MM-dd") : null).Avec("memoire_dediee_octets", c.MemoireDediee)
                     .Avec("origine_memoire", c.SourceMemoire).Avec("materielle", c.Materielle).Avec("choisie", c.Choisie));
             o["cartes_graphiques"] = cartes;
+            o["carte_dxgi"] = CarteDx == null ? null : new JsonObjet().Avec("nom", CarteDx.Nom).Avec("fabricant", (long)CarteDx.Fabricant).Avec("modele", (long)CarteDx.Modele)
+                .Avec("memoire_dediee_octets", CarteDx.Memoire).Avec("ordre", CarteDx.Ordre);
+            ConfigPc cfg = ConfigPc.De(this);
+            o["config_pc"] = new JsonObjet().Avec("niveau", cfg.Niveau).Avec("image", cfg.CleImage).Avec("mode_ram", cfg.ModeRam).Avec("indice", cfg.Indice.HasValue ? (object)(long)cfg.Indice.Value : null)
+                .Avec("variables", cfg.Variables.Cast<object>().ToList()).Avec("pourquoi", cfg.Pourquoi);
             o["installation"] = new JsonObjet().Avec("dossier", Installation).Avec("presente", InstallationPresente).Avec("taille_octets", TailleInstallee).Avec("outil", VersionOutil)
                 .Avec("volume", VolumeInstallation).Avec("libre_octets", LibreInstallation).Avec("disque_genre", Disque.Genre).Avec("disque_bus", Disque.Bus).Avec("disque_modele", Disque.Modele);
             o["donnees"] = new JsonObjet().Avec("volume", VolumeDonnees).Avec("libre_octets", LibreDonnees);
@@ -366,6 +376,20 @@ namespace Hnh
     static class Diagnostiquer
     {
         const int PF_AVX2 = 40;
+
+        // (1.7.1) Le matériel seulement (processeur, mémoire, cartes, DXGI), pour la config de ce PC quand le diagnostic
+        // complet n'est pas encore fait.
+        public static Diagnostic Materiel()
+        {
+            var d = new Diagnostic();
+            Essayer("processeur", () => LireProcesseur(d));
+            Essayer("mémoire", () => LireMemoire(d));
+            Essayer("cartes graphiques", () => LireCartes(d));
+            Essayer("carte graphique (DXGI)", () => d.CarteDx = Dxgi.Lire());
+            Action<Diagnostic> essai = MaterielEssai;
+            if (essai != null) { d.CarteDx = null; essai(d); }
+            return d;
+        }
 
         // Les cartes graphiques seulement (l'installation en un clic les regarde avant de copier le jeu).
         public static Diagnostic Cartes()
@@ -388,8 +412,10 @@ namespace Hnh
             Essayer("processeur", () => LireProcesseur(d));
             Essayer("mémoire", () => LireMemoire(d));
             Essayer("cartes graphiques", () => LireCartes(d));
+            Essayer("carte graphique (DXGI)", () => d.CarteDx = Dxgi.Lire());
             Action<Diagnostic> essai = MaterielEssai;
-            if (essai != null) essai(d);
+            // (Le matériel d'un autre PC remplace celui-ci : la carte de DXGI, celle de ce PC, n'en fait pas partie.)
+            if (essai != null) { d.CarteDx = null; essai(d); }
             d.Installation = racineInstallation ?? "";
             d.InstallationPresente = Installation.EstUneInstallation(racineInstallation);
             Essayer("disques", () => LireDisques(d));

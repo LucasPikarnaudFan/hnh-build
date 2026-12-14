@@ -1201,12 +1201,14 @@ namespace Hnh
                         ManifestePublication avecExeOfficiel = ManifestePublication.Lire(w1.M.Ecrire());
                         avecExeOfficiel.Fichiers.Add(new FichierPublie { Chemin = "outil/vodka/VODKA/vodka.exe", Taille = 28000000, Sha256 = Sha(Encoding.UTF8.GetBytes("vodka.exe de la release, essai")), Classe = "a-nous",
                             Source = SourcesOfficielles.Officiel, Url = urlV, Dans = "vodka.exe", Sha256Archive = Sha(octZipV), TailleArchive = octZipV.Length, DeLaReleaseVodka = true });
-                        PlanMaj planOff = MajDepot.Planifier(racineM, avecExeOfficiel, MajDepot.Installee(racineM).M, null, null, CancellationToken.None);
-                        PlanMaj planNotre = MajDepot.Planifier(racineM, MajDepot.Installee(racineM).M, MajDepot.Installee(racineM).M, null, null, CancellationToken.None);
+                        // (La version en place est celle d'une 1.6.x, qui liste ces DLL : w0. Les DLL sont encore sur le disque.)
+                        PlanMaj planOff = MajDepot.Planifier(racineM, avecExeOfficiel, w0.M, null, null, CancellationToken.None);
+                        PlanMaj planNotre = MajDepot.Planifier(racineM, w1.M, w0.M, null, null, CancellationToken.None);
                         var retiresOff = planOff.Etapes.Where(x => x.Action == ActionMaj.Retirer).Select(x => Path.GetFileName(x.Chemin)).ToList();
+                        var retiresNotre = planNotre.Etapes.Where(x => x.Action == ActionMaj.Retirer).Select(x => Path.GetFileName(x.Chemin)).ToList();
                         Verif("à côté d'un vodka.exe de la release de VODKA, le runtime Visual C++ et sa notice partent (plan) ; à côté du nôtre, ils restent",
                             InstallUnClic.RuntimeVodka.All(n => retiresOff.Contains(n)) && retiresOff.Contains(Publication.NoticeVc) && !MajDepot.GarderVc(avecExeOfficiel) && MajDepot.GarderVc(w1.M)
-                            && !planNotre.Etapes.Any(x => x.Action == ActionMaj.Retirer) && vcLa(), "retirés : " + string.Join(", ", retiresOff));
+                            && !retiresNotre.Any(n => MajDepot.GardeSurCePc(n)) && vcLa(), "retirés (vodka.exe officiel) : " + string.Join(", ", retiresOff) + " ; retirés (le nôtre) : " + string.Join(", ", retiresNotre));
                     }
                     else Verif("mise à jour d'un PC en 1.6.x (sautée : pas de runtime Visual C++ de Visual Studio sur ce PC)", false);
                 }

@@ -27,11 +27,28 @@ namespace Hnh
 
     static class Builds
     {
+        // (1.7.1) Aucune version écrite ici : celle qu'on montre est lue dans le paquet installé (LigneDe).
         public static readonly BuildDuJeu Hnh = new BuildDuJeu { Cle = "", Nom = "HNH build", Ligne = "Notre build basé sur VODKA. C'est celui choisi par défaut.", Dossier = "" };
-        public static readonly BuildDuJeu Vodka = new BuildDuJeu { Cle = "vodka", Nom = "VODKA", Ligne = "VODKA " + VodkaOfficiel.Version + " officiel, tel que son auteur le publie.", Dossier = @"outil\vodka-officiel" };
-        public static readonly BuildDuJeu Avant = new BuildDuJeu { Cle = "avant", Nom = "Build d'avant", Ligne = "Notre ancienne base, HNH-2026.12.05.2, d'avant VODKA.", Dossier = @"outil\build-avant" };
+        public static readonly BuildDuJeu Vodka = new BuildDuJeu { Cle = "vodka", Nom = "VODKA", Ligne = "VODKA officiel, tel que son auteur le publie.", Dossier = @"outil\vodka-officiel" };
+        public static readonly BuildDuJeu Avant = new BuildDuJeu { Cle = "avant", Nom = "Build d'avant", Ligne = "Notre ancienne base, d'avant VODKA.", Dossier = @"outil\build-avant" };
         public static readonly BuildDuJeu[] Tous = { Hnh, Vodka, Avant };
 
         public static BuildDuJeu De(string cle) { return Tous.FirstOrDefault(b => b.Cle == (cle ?? "")) ?? Hnh; }
+
+        // (1.7.1) La ligne d'un paquet installé, avec la version de VODKA lue dans ce paquet (VODKA\CHANGELOG.md, sinon
+        // BUILD.txt : Vodka.VersionDe), jamais écrite en dur : « Notre build basé sur VODKA 0.7.1. … », « VODKA 0.7.1
+        // officiel, tel que son auteur le publie. » Sans version lue, aucune n'est dite.
+        public static string LigneDe(PaquetVodka p)
+        {
+            if (p == null) return Hnh.Ligne;
+            string vv = global::Hnh.Vodka.NomVodka(p.VersionVodka);
+            if (global::Hnh.Vodka.BuildDe(p) == Vodka)
+                return p.Commit.Length > 0 ? vv + " (skuza), compilé tel quel depuis son code (commit " + Court(p.Commit) + ")." : vv + " officiel, tel que son auteur le publie.";
+            string l = "Notre build basé sur " + vv + ". C'est celui choisi par défaut.";
+            if (p.Commit.Length > 0) l += " Commit " + Court(p.Commit) + (p.Compile.Length > 0 ? ", compilé le " + global::Hnh.Vodka.DateLisible(p.Compile) : "") + ".";
+            return l;
+        }
+
+        static string Court(string commit) { return commit.Length > 8 ? commit.Substring(0, 8) : commit; }
     }
 }

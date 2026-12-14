@@ -764,13 +764,20 @@ namespace Hnh
                 }
                 else phrases.Add("VODKA savait déjà où est le jeu");
                 // hnh-pc.ini : la console vue par le jeu et les fils de rendu de CE PC, d'après son matériel (revue 37, 3.6).
-                try { phrases.Add(ProfilPc.Ecrire(paquet, () => Materiel(() => Diagnostiquer.Faire(dest)))); }
+                Diagnostic materiel = null;
+                try { phrases.Add(ProfilPc.Ecrire(paquet, () => materiel = Materiel(() => Diagnostiquer.Faire(dest)))); }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { phrases.Add("profil de ce PC non écrit (" + e.Message + ") : VODKA prendra celui du PC principal"); }
                 Func<string, string> depart = ReglagesDeDepart;
                 if (depart != null) { string p = depart(paquet); if (!string.IsNullOrEmpty(p)) phrases.Add(p); }
                 // (1.5.1, revue B, 2.4 : le crochet n'est branché nulle part. Le premier settings.ini d'un PC est celui
                 // que « Continuer ma partie » écrit s'il n'y en a pas : celui du banc, le même pour tous les PC.)
-                else phrases.Add("réglages du jeu : ceux de départ, les mêmes sur tous nos PC (2K DLSS Qualité), au premier lancement, à changer dans « Réglages du jeu »");
+                // (1.7.1) Avec l'image de la config de ce PC (ConfigPc.PoserImage, au premier lancement).
+                else
+                {
+                    ImageVodka im = materiel != null ? ConfigPc.De(materiel).Image : null;
+                    phrases.Add(im != null ? "réglages du jeu : ceux de départ au premier lancement, avec l'image conseillée pour ce PC (" + im.Nom + "), à changer dans « Réglages du jeu »"
+                        : "réglages du jeu : ceux de départ, les mêmes sur tous nos PC (2K DLSS Qualité), au premier lancement, à changer dans « Réglages du jeu »");
+                }
             }
             // Ce launcher : cette installation est la sienne (chaque PC garde ses propres réglages).
             ReglagesAppli rg = ReglagesAppli.Charger();
@@ -924,21 +931,57 @@ namespace Hnh
                 long vram = d.Choisie != null ? d.Choisie.MemoireDediee : 0;
                 string console = Console(vram);
                 int fils = Fils(d.Coeurs, d.CoeursRapides);
+                // (1.7.1) La config de ce PC (ConfigPc : la carte par DXGI, la RAM ; configs.md, paragraphe 4).
+                ConfigPc cfg = ConfigPc.De(d);
                 string materiel = d.Coeurs + " coeurs (" + d.CoeursRapides + " rapides), " + (d.RamInstallee >> 30) + " Go de memoire, carte graphique " + (vram >> 30) + " Go";
                 string texte = "# HNH build : reglages de VODKA propres a ce PC, ecrits par le launcher d'apres son materiel.\r\n"
                     + "# Jamais partages ni publies. subrender_workers : passe au jeu par le launcher (-Reglages).\r\n"
                     + "# console : pour plus tard (seul un launch-banc.ps1 qui lit ce fichier la donne au jeu ; sinon series-x).\r\n"
                     + "# Materiel lu : " + materiel + ".\r\n"
                     + "console=" + console + "\r\n"
-                    + "subrender_workers=" + fils.ToString(CultureInfo.InvariantCulture) + "\r\n";
+                    + "subrender_workers=" + fils.ToString(CultureInfo.InvariantCulture) + "\r\n"
+                    + LignesConfig(cfg);
                 Publication.EcrireAtomique(Path.Combine(paquet, NomFichier), Encoding.ASCII.GetBytes(texte));
                 // (1.5.1, revue B, 2.4) Ce que l'écran annonce : la console que le jeu recevra vraiment, lue dans
                 // launch-banc.ps1 comme la page Lancement (PaquetVodka.Console) ; les fils, eux, passent toujours.
                 string recue = new PaquetVodka { Dossier = paquet }.Console();
-                string selon = ", d'après son matériel (" + (d.RamInstallee >> 30) + " Go de mémoire, carte de " + (vram >> 30) + " Go, " + d.Coeurs + " cœurs)";
+                string selon = ", d'après son matériel (" + (d.RamInstallee >> 30) + " Go de mémoire, carte de " + (vram >> 30) + " Go, " + d.Coeurs + " cœurs)"
+                    + (cfg.Connue ? " ; config " + cfg.NomNiveau + " (" + cfg.Image.Nom + (cfg.NomsPrereglages().Count > 0 ? ", préréglages " + string.Join(" et ", cfg.NomsPrereglages()) : "") + ")" : "");
                 if (recue == console) return "ce PC jouera avec le profil " + NomConsole(console) + " et " + fils + " fils de rendu" + selon;
                 if (recue.Length == 0) return "profil " + NomConsole(console) + " et " + fils + " fils de rendu notés pour ce PC" + selon;
                 return "profil " + NomConsole(console) + " noté pour ce PC, pour plus tard : le jeu reçoit encore la " + NomConsole(recue) + " ; " + fils + " fils de rendu" + selon;
+            }
+
+            // (1.7.1) Les lignes de la config (configs.md, paragraphe 4) : prereglage= (grosse, moyenne, basse, sous-basse,
+            // inconnue), image= (la clé de son image, vide sans image), mode_ram= (16go ou normal). Lues par personne d'autre
+            // que le launcher pour l'instant ; ProfilPc.Lire les laisse.
+            public static string LignesConfig(ConfigPc c)
+            {
+                return "# prereglage, image, mode_ram : la config de ce PC (GROSSE, MOYENNE, BASSE), son image et le mode 16 Go.\r\n"
+                    + "prereglage=" + c.Niveau + "\r\n" + "image=" + c.CleImage + "\r\n" + "mode_ram=" + c.ModeRam + "\r\n";
+            }
+
+            static readonly System.Text.RegularExpressions.Regex LigneConfig = new System.Text.RegularExpressions.Regex(@"^\s*(prereglage|image|mode_ram)\s*=", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+            // (1.7.1) Au lancement, sans banc : les lignes de la config de hnh-pc.ini tenues à jour (un PC installé avant la
+            // 1.7.1 les reçoit ; une carte changée change la config). Seulement si le fichier existe (jamais sur le PC
+            // principal, où rien ne l'écrit) ; le reste du fichier ne change pas. true : écrit.
+            public static bool NoterConfig(string paquet, ConfigPc c)
+            {
+                if (c == null || string.IsNullOrEmpty(paquet)) return false;
+                try
+                {
+                    string f = Path.Combine(paquet, NomFichier);
+                    if (!File.Exists(f)) return false;
+                    string avant = File.ReadAllText(f, Encoding.ASCII);
+                    var garde = avant.Replace("\r\n", "\n").Split('\n').Where(l => l.Length > 0 && !LigneConfig.IsMatch(l) && !l.StartsWith("# prereglage, image, mode_ram", StringComparison.Ordinal));
+                    string apres = string.Join("\r\n", garde) + "\r\n" + LignesConfig(c);
+                    if (apres == avant) return false;
+                    Publication.EcrireAtomique(f, Encoding.ASCII.GetBytes(apres));
+                    Journal.Info(NomFichier + " : config de ce PC notée (" + c.Niveau + ", image « " + c.CleImage + " », mode_ram " + c.ModeRam + ") dans « " + paquet + " ».");
+                    return true;
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Journal.Alerte(NomFichier + " : config de ce PC non notée : " + e.Message); return false; }
             }
 
             public static string NomConsole(string console)

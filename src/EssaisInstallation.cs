@@ -37,6 +37,32 @@ namespace Hnh
 
         static void Titre(string t) { Ecrire(""); Ecrire("== " + t + " =="); }
 
+        // (1.7.0) Ce qu'un paquet a en plus de ce qui part (Setup.Preparer : les fichiers du dossier VODKA hors de la liste,
+        // et ce qui est à côté de lui, sauf BUILD.txt) : chacun doit être dit dans le bilan (« laissé sur ce PC »). Un paquet
+        // propre (celui préparé pour la release) n'en a aucun : rien à dire, et le contrôle le dit.
+        static string ResteDit(string vodka, List<string> laisses, out bool ok)
+        {
+            string dv = Path.Combine(vodka, "VODKA");
+            string[] racineOk = { "vodka.exe", "launch-banc.ps1", "readme.md", "changelog.md", "license" };
+            string[] dossiersOk = { "shader-replace", "licenses", "d3d12", "dlss", "fsr", "xess", "streamline" };
+            var enPlus = new List<string>();
+            foreach (string f in Directory.GetFiles(dv, "*", SearchOption.AllDirectories))
+            {
+                string rel = f.Substring(dv.Length + 1).Replace('\\', '/');
+                string[] m = rel.ToLowerInvariant().Split('/');
+                if (!(m.Length == 1 ? Array.IndexOf(racineOk, m[0]) >= 0 : Array.IndexOf(dossiersOk, m[0]) >= 0)) enPlus.Add("VODKA/" + rel);
+            }
+            foreach (string f in Directory.GetFiles(vodka))
+                if (!string.Equals(Path.GetFileName(f), "BUILD.txt", StringComparison.OrdinalIgnoreCase)) enPlus.Add(Path.GetFileName(f));
+            foreach (string d in Directory.GetDirectories(vodka))
+                if (!string.Equals(Path.GetFileName(d), "VODKA", StringComparison.OrdinalIgnoreCase)) enPlus.Add(Path.GetFileName(d) + "\\");
+            string tout = string.Join(" | ", laisses);
+            var nonDits = enPlus.Where(x => tout.IndexOf(x, StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            ok = nonDits.Count == 0;
+            if (enPlus.Count == 0) return "rien en plus dans ce paquet (" + vodka + ") : rien à dire ; " + laisses.Count + " élément(s) dit(s) quand même";
+            return enPlus.Count + " élément(s) en plus : " + (ok ? "tous dits" : "non dits : " + string.Join(", ", nonDits.Take(4))) + " ; " + string.Join(", ", enPlus.Take(6));
+        }
+
         // (1.7.0, mission du 14 déc., paragraphe 7) Une publication prête pour GitHub : ce qui part de notre dépôt (« depot ») n'est
         // que le launcher, notre vodka.exe, nos scripts et textes (launch-banc.ps1, BUILD.txt, SOURCES.txt, hnh-pc.ini), le texte de
         // la GPL et les notices de licence ; les fichiers officiels de VODKA viennent de sa release (« vodka_url »), les runtimes de
@@ -495,9 +521,11 @@ namespace Hnh
                         Paragraphe7(bs.M, Encoding.UTF8.GetString(man), true, Path.Combine(dv, "vodka.exe"));
                         Verif("HNH-Setup.exe : le launcher lui-même ; LISEZMOI.html à côté", Sha(Path.Combine(bs.Dossier, Setup.NomExe)) == Sha(Chemins.Exe) && File.Exists(Path.Combine(bs.Dossier, Setup.NomLisezmoi))
                             && File.ReadAllText(Path.Combine(bs.Dossier, Setup.NomLisezmoi), Encoding.UTF8).Contains("ne se télécharge jamais depuis Internet"));
-                        var laisses = string.Join(" | ", bs.Laisses);
-                        Verif("ce qui reste sur ce PC est dit (vodka.pdb, bindings.ini, get-runtimes.ps1, cache, game-dir.txt)", laisses.Contains("vodka.pdb") && laisses.Contains("bindings.ini") && laisses.Contains("get-runtimes.ps1") && laisses.Contains("cache") && laisses.Contains("game-dir.txt"),
-                            bs.Laisses.Count + " éléments");
+                        // (1.7.0) Ce qui reste sur ce PC se lit dans le paquet donné : celui de la 0.7.1 préparé pour la release n'a
+                        // ni vodka.pdb, ni bindings.ini, ni cache ; celui d'un PC qui a joué en a (outil\hnh-vodka).
+                        bool toutDit;
+                        string detailLaisses = ResteDit(vodka, bs.Laisses, out toutDit);
+                        Verif("ce qui reste sur ce PC est dit (ce que le paquet a en plus : vodka.pdb, bindings.ini, scripts, cache, game-dir.txt…)", toutDit, detailLaisses);
                         List<string> entrees;
                         using (ZipArchive z = ZipFile.OpenRead(bs.Zip)) entrees = z.Entries.Select(e => e.FullName).ToList();
                         int contenus = bs.M.Fichiers.Select(f => f.Sha256).Distinct().Count();
@@ -619,9 +647,9 @@ namespace Hnh
                                 && mv.Fichiers.All(f => br.M.Fichiers.Any(g => g.Chemin == "outil/vodka/" + f.Chemin && g.Sha256 == f.Sha256 && g.Source == f.Source))
                                 && mv.Chercher("VODKA/vodka.exe") != null && mv.Chercher(Appli.NomExe) == null),
                             exeOfficiel ? (mv != null ? mv.Fichiers.Count + " fichiers, base « " + mv.Base + " »" : "absent") : "vodka.exe n'est pas l'officiel : « VODKA » n'est pas attendu");
-                        string laissesR = string.Join(" | ", br.Laisses);
-                        Verif("ce qui reste sur ce PC est dit (vodka-launcher.exe, bindings.ini, scripts, data, cache, logs, game-dir.txt)",
-                            laissesR.Contains("vodka-launcher.exe") && laissesR.Contains("bindings.ini") && laissesR.Contains("data\\") && laissesR.Contains("logs\\") && laissesR.Contains("game-dir.txt"), br.Laisses.Count + " éléments");
+                        bool toutDitR;
+                        string detailR = ResteDit(vodkaRef, br.Laisses, out toutDitR);
+                        Verif("ce qui reste sur ce PC est dit (ce que le paquet a en plus : vodka-launcher.exe, bindings.ini, scripts, data, cache, logs, game-dir.txt…)", toutDitR, detailR);
                     }
                 }
 
@@ -685,7 +713,9 @@ namespace Hnh
                         ? ligne6.Contains("ce PC jouera avec le profil Series S et 6 fils de rendu")
                         : ligne6.Contains("profil Series S noté pour ce PC, pour plus tard : le jeu reçoit encore la " + InstallUnClic.ProfilPc.NomConsole(recueA) + " ; 6 fils de rendu") && !ligne6.Contains("jouera avec le profil Series S");
                     Verif("étape 6 : le profil annoncé est celui que le jeu reçoit (launch-banc.ps1 installé : « " + recueA + " ») ; réglages du jeu de départ : les mêmes sur tous nos PC",
-                        profilVrai && ligne6.Contains("réglages du jeu : ceux de départ, les mêmes sur tous nos PC (2K DLSS Qualité), au premier lancement") && !ligne6.Contains("préréglage choisi d'après le matériel"), ligne6);
+                        // (1.7.1) Le matériel de l'essai (carte de 8 Go) est sous la BASSE : pas d'image conseillée, celle de départ reste.
+                        profilVrai && ligne6.Contains("réglages du jeu : ceux de départ, les mêmes sur tous nos PC (2K DLSS Qualité), au premier lancement") && !ligne6.Contains(" ; config ")
+                        && !ligne6.Contains("préréglage choisi d'après le matériel"), ligne6);
                     // (Fusion 1.5.0) Un autre PC, sans references-copie ni banc : le launcher trouve ce paquet
                     // (outil\vodka, « vodka-publie »), c'est le paquet commun et le choisi, et « Continuer ma partie »
                     // lance sa launch-banc.ps1 en direct, avec les fils de rendu de ce PC (-Reglages). Rien n'est lancé.

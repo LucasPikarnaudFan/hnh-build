@@ -59,8 +59,18 @@
 #   n'est plus publie. -ReleaseVodka <vodka-win64.zip officiel> : l'audit reconnait ses fichiers (et bloque toute copie
 #   dans la release, hors texte de la GPL et notices) ; -VodkaOfficiel <dossier> : la release officielle extraite, dont
 #   se fait le build "VODKA" quand ce script prepare la publication ; -Regle33 : comme la 1.6.1 (retour arriere).
+#   (1.7.0, 14 dec. 2026, regle des agents : aucune compilation pendant le banc) -Exe <HNH Launcher.exe deja compile>
+#   -Commit <commit> : pas de compilation ; l'exe donne est celui compile depuis <commit> (compiler.ps1 -Version <version>,
+#   deterministe), un ancetre de HEAD ; l'instantane est l'arbre de <commit>, la source exacte de cet exe. Le journal le dit.
 # Sans -GitHub : compile, fait l'instantane (ref locale refs/hnh/instantane/v<version>) et les audits, rien ne sort.
 # Pour reprendre une publication arretee : la meme commande (la publication deja faite pour cet exe est reprise).
+# (1.7.1, revue de la 1.7.1, B1) L'ordre des publications. Avant tout envoi (5 ter) : la derniere release de GitHub
+#   porte la precedente de la publication (ou la publication meme : reprise) ; aucune release ni aucun tag
+#   build-<nom> (une mise a jour du build seul du meme nom, publier-build.ps1) ; maj-hnh\publications-github\<nom>
+#   absent, ou avec le meme manifeste. Sinon rien n'est envoye. Apres l'envoi : la release est publiee avec --latest,
+#   puis relue comme la derniere ; la publication est rangee dans <Racine>\maj-hnh\publications-github (la precedente
+#   de la suivante ; jamais dans la vraie racine pendant un essai). -Simuler le dit, avec ce qui se lit sans
+#   identifiants (les tags build-*, par le meme git ls-remote) ; s'il voit un refus, il rend 1.
 # Refuse si un jeu ou le banc tourne. Codes de sortie : 0 fait (ou simule, ou deja publie), 1 erreur ou refus.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -79,7 +89,9 @@ param(
     [string]$Sources = '',
     [string]$ReleaseVodka = '',
     [string]$VodkaOfficiel = '',
-    [switch]$Regle33
+    [switch]$Regle33,
+    [string]$Exe = '',
+    [string]$Commit = ''
 )
 $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
@@ -286,6 +298,80 @@ function Controle-Partage($mNouveau, $mPrecedent, [string]$suite) {
     return $n
 }
 
+# (1.7.1, B1) Le manifeste de la precedente d'une publication : '' si elle n'en nomme pas ; $null si elle en nomme une
+# introuvable sur ce PC (cherchee comme Manifeste-Precedent : a cote d'elle, puis dans les publications rangees).
+function Chercher-Precedent($m, [string]$dossierPub) {
+    $prec = ''
+    if ($m.PSObject.Properties['precedente']) { $prec = [string]$m.precedente }
+    if (-not $prec) { return '' }
+    foreach ($d in @((Split-Path -Parent $dossierPub)) + @(Dossiers-Publications)) {
+        $f = Join-Path (Join-Path $d $prec) 'hnh-publication.json'
+        if (Test-Path -LiteralPath $f) { return $f }
+    }
+    return $null
+}
+function Sha-Fichier([string]$f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
+# (1.7.1, B1) Une autre publication de ce nom deja rangee (dossier sans manifeste, ou autre manifeste) : son dossier ; sinon ''.
+function Rangee-Autre([string]$nom, [string]$dossierPub, [string]$sha) {
+    foreach ($dp in Dossiers-Publications) {
+        $d = Join-Path $dp $nom
+        if (-not (Test-Path -LiteralPath $d)) { continue }
+        if ([IO.Path]::GetFullPath($d).TrimEnd('\') -ieq [IO.Path]::GetFullPath($dossierPub).TrimEnd('\')) { continue }
+        $f = Join-Path $d 'hnh-publication.json'
+        if (-not (Test-Path -LiteralPath $f) -or (Sha-Fichier $f) -ne $sha) { return $d }
+    }
+    return ''
+}
+# (1.7.1, B1) Les releases de GitHub, brouillons compris (tagName, isDraft, isLatest) ; arret si gh ne repond pas.
+function Releases-GitHub {
+    $c = Lancer $Gh @('release', 'list', '--repo', $Depot, '--limit', '100', '--json', 'tagName,isDraft,isLatest,isPrerelease') -Muet
+    if ($c -ne 0) { Arreter ("gh release list a echoue (code $c) : " + (Masquer ((@($script:Erreurs) + @($script:Sortie)) -join ' ')) + " ; rien n'est envoye") }
+    $l = @()
+    try { $l = @((@($script:Sortie) -join "`n") | ConvertFrom-Json | ForEach-Object { $_ }) } catch { Arreter ('reponse de gh release list illisible : ' + $_.Exception.Message + " ; rien n'est envoye") }
+    return $l
+}
+# (1.7.1, B1) Le manifeste d'une release de GitHub : son SHA-256 et sa version (Sha '' si elle n'en a pas) ; arret si
+# gh ne repond pas.
+function Manifeste-De-Release([string]$tagR) {
+    $dl = Join-Path $env:TEMP ('hnh-publier-derniere-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force $dl | Out-Null
+    $c = Lancer $Gh @('release', 'download', $tagR, '--repo', $Depot, '--pattern', 'hnh-publication.json', '--dir', $dl) -Muet
+    $fm = Join-Path $dl 'hnh-publication.json'
+    $res = $null
+    if ($c -eq 0 -and (Test-Path -LiteralPath $fm)) {
+        $v = '?'
+        try { $v = [string]([IO.File]::ReadAllText($fm, [Text.Encoding]::UTF8) | ConvertFrom-Json).version } catch { }
+        $res = [pscustomobject]@{ Sha = (Sha-Fichier $fm); Version = $v }
+    }
+    $msg = Masquer ((@($script:Erreurs) + @($script:Sortie)) -join ' ')
+    Remove-Item -LiteralPath $dl -Recurse -Force -ErrorAction SilentlyContinue
+    if ($res) { return $res }
+    if ($msg -match '(?i)no assets? match') { return [pscustomobject]@{ Sha = ''; Version = '' } }
+    Arreter ("le manifeste de la derniere release ($tagR) ne se lit pas (gh release download, code $c) : $msg ; rien n'est envoye")
+}
+# (1.7.1, B1) -Simuler : ce que 5 ter verifiera, avec ce qui se lit sur ce PC et les tags build-* lus sans identifiants.
+# Un refus prevu met $script:refuserait (la simulation rend alors 1).
+function Simuler-Ordre([string]$pub, [bool]$lu, [string[]]$tagsBuild) {
+    $m = Lire-Manifeste $pub
+    if ($null -eq $m) { Dire "   ATTENTION : pas de hnh-publication.json dans $pub : la vraie publication refuserait"; $script:refuserait = $true; return }
+    $nom = [string]$m.version
+    $sha = Sha-Fichier (Join-Path $pub 'hnh-publication.json')
+    $autre = Rangee-Autre $nom $pub $sha
+    $fp = Chercher-Precedent $m $pub
+    $prec = $(if ($m.PSObject.Properties['precedente']) { [string]$m.precedente } else { '' })
+    $t = "5 ter. Avant tout envoi, l'ordre (gh release list et download) : la derniere release de GitHub doit porter "
+    if ($null -eq $fp) { $t += "la precedente $prec (INTROUVABLE sur ce PC)" } elseif ($fp) { $t += "la precedente $prec (manifeste " + (Sha-Fichier $fp).Substring(0, 16) + "..., $fp)" } else { $t += '(aucune precedente)' }
+    $t += " ou cette publication $nom (reprise) ; ni release ni tag build-$nom ; maj-hnh\publications-github\$nom absent ou identique : " + $(if ($autre) { 'AUTRE CONTENU dans ' + $autre } else { 'bon' })
+    Dire $t
+    if ($null -eq $fp) { Dire "   ATTENTION : la vraie publication refuserait (precedente $prec introuvable sur ce PC)"; $script:refuserait = $true }
+    if ($autre) { Dire "   ATTENTION : la vraie publication refuserait (une autre publication $nom est rangee dans $autre)"; $script:refuserait = $true }
+    if (-not $lu) { Dire "   (tags build-* non lus : GitHub n'a pas repondu sans identifiants)"; return }
+    $apres = @($tagsBuild | Where-Object { $_ -ne $nom -and (-not $prec -or (Ordre-Publication $_) -gt (Ordre-Publication $prec)) } | Sort-Object { Ordre-Publication $_ })
+    if ($tagsBuild -contains $nom) { Dire "   ATTENTION : la vraie publication refuserait : le tag build-$nom (une mise a jour du build seul du meme nom) est sur GitHub"; $script:refuserait = $true }
+    elseif ($apres.Count) { Dire ("   ATTENTION : la vraie publication refuserait : une mise a jour du build seul est sur GitHub apres $prec (build-" + ($apres -join ', build-') + ')'); $script:refuserait = $true }
+    else { Dire ('   lu sans identifiants (git ls-remote) : ' + $(if (@($tagsBuild).Count) { 'tags build-* : ' + (@($tagsBuild) -join ', ') + ", aucun apres $prec" } else { 'aucun tag build-*' })) }
+}
+
 # La publication du build (etape 5) : son nom, la precedente et la commande du launcher. Le meme calcul pour la
 # simulation et pour la vraie (controle qualite du 12 dec. 2026, point 6 : le plan montre --exe-launcher et --jeu
 # comme la vraie commande). Lit seulement : les publications rangees et -Racine\jeu\MicrosoftGame.Config.
@@ -352,9 +438,24 @@ $sale = Git-Sortie --no-optional-locks status --porcelain --untracked-files=no
 if ($sale) { if ($Simuler) { Dire ('ATTENTION : des fichiers suivis ont des changements hors commit (' + (@($sale).Count) + ') : la vraie publication refusera') } else { Arreter 'des fichiers suivis ont des changements hors commit : committer d abord' } }
 $head = (Git-Sortie rev-parse HEAD).Trim()
 $branche = (Git-Sortie rev-parse --abbrev-ref HEAD).Trim()
+# (1.7.0) -Exe et -Commit vont ensemble : l'exe deja compile depuis ce commit, un ancetre de HEAD ; l'instantane est son arbre.
+if (($Exe -ne '') -ne ($Commit -ne '')) { Arreter '-Exe et -Commit vont ensemble (l exe deja compile, et le commit d ou il est compile)' }
+$exeDonne = ''
+if ($Exe) {
+    if ($essai) { Arreter '-Exe ne sert pas aux essais (-UrlEssai)' }
+    $exeDonne = [IO.Path]::GetFullPath($Exe)
+    if (-not (Test-Path -LiteralPath $exeDonne)) { Arreter "-Exe : introuvable : $exeDonne" }
+    $c = Lancer 'git' @('-C', $ici, 'rev-parse', '--verify', '--quiet', ($Commit + '^{commit}')) -Muet
+    if ($c -ne 0 -or -not $script:Sortie) { Arreter "-Commit : commit inconnu dans ce depot : $Commit" }
+    $commitDonne = ([string]$script:Sortie[0]).Trim()
+    $c = Lancer 'git' @('-C', $ici, 'merge-base', '--is-ancestor', $commitDonne, $head) -Muet
+    if ($c -ne 0) { Arreter "-Commit $commitDonne n'est pas un ancetre de HEAD ($head) : rien n'est fait" }
+    Dire ("(-Exe) pas de compilation : $exeDonne, compile depuis $commitDonne (HEAD : $($head.Substring(0, 12))) ; l'instantane est l'arbre de ce commit")
+    $head = $commitDonne
+}
 Dire ("HNH Launcher $Version, depuis $branche ($($head.Substring(0, 12)))" + $(if ($Simuler) { ' : SIMULATION' } elseif ($essai) { ' : ESSAI vers ' + $url } else { '' }))
 
-$fichiersArbre = @(Git-Sortie ls-tree -r --name-only HEAD)
+$fichiersArbre = @(Git-Sortie ls-tree -r --name-only $head)
 $ajouteReadme = -not ($fichiersArbre -contains 'README.md') -and (Test-Path -LiteralPath $readmeDepot)
 foreach ($pre in @(@($audit, 'audit du depot (tools\audit-depot.py)'), @($controleNoms, 'controle des mots interdits (controle-noms.py)'), @((Join-Path $ici 'compiler.ps1'), 'compiler.ps1'), @((Join-Path $ici 'ressources\notes-release.md'), 'notes de la release'))) {
     if (-not (Test-Path -LiteralPath $pre[0])) { Arreter ('manque ' + $pre[1] + ' : ' + $pre[0]) }
@@ -363,6 +464,9 @@ if ($GitHub -and -not (Test-Path -LiteralPath $Gh)) { Arreter "manque gh : $Gh" 
 
 if ($Simuler) {
     $parent = ''
+    $simLu = $false
+    $simTagsBuild = @()
+    $script:refuserait = $false
     foreach ($r in @('refs/hnh/publie', 'refs/hnh/github-main')) {
         if ((Lancer 'git' @('-C', $ici, 'rev-parse', '--verify', '--quiet', $r) -Muet) -eq 0 -and $script:Sortie) { $parent = ([string]$script:Sortie[0]).Trim(); break }
     }
@@ -374,23 +478,30 @@ if ($Simuler) {
         $env:GIT_TERMINAL_PROMPT = '0'
         $env:GCM_INTERACTIVE = 'never'
         foreach ($v in 'GIT_ASKPASS', 'SSH_ASKPASS') { Remove-Item -LiteralPath ('Env:' + $v) -ErrorAction SilentlyContinue }
-        $c = Lancer 'git' @('-C', $ici, '-c', 'credential.helper=', '-c', 'core.askPass=', 'ls-remote', '--heads', $url, 'main') -Muet
+        # (1.7.1, B1 : la meme lecture donne aussi les tags build-* des mises a jour du build seul.)
+        $c = Lancer 'git' @('-C', $ici, '-c', 'credential.helper=', '-c', 'core.askPass=', 'ls-remote', '--heads', '--tags', $url) -Muet
         $main = [string](@($script:Sortie | Where-Object { [string]$_ -match '^[0-9a-f]{40}\s+refs/heads/main$' }) | Select-Object -First 1)
+        $simLu = ($c -eq 0)
+        foreach ($l in @($script:Sortie)) { if ([string]$l -match '^[0-9a-f]{40}\s+refs/tags/build-(HNH-\d{4}\.\d{2}\.\d{2}\.\d+)$') { $simTagsBuild += $Matches[1] } }
         if ($c -eq 0 -and $main) { $parent = $main.Substring(0, 40); $parentTexte = $parent.Substring(0, 12) + ' (main de GitHub, lu sans identifiants par git ls-remote)' }
         elseif ($c -eq 0) { $parentTexte = "aucun : main n'existe pas sur GitHub (la vraie publication s'arreterait)" }
         else { $parentTexte += " ; GitHub n'a pas repondu sans identifiants (git ls-remote, code $c)" }
         Dire "0. GitHub ($Depot) : GH_CONFIG_DIR=$GhConfig, GIT_TERMINAL_PROMPT=0 ; identifiants de gh verifies (git credential fill, sans reseau) ; git ls-remote ; git fetch de main (arret s'il echoue) ; reprise si main a deja l'instantane de v$Version"
     }
-    Dire ("1. Compiler : compiler.ps1 -Version $Version -Sortie <temp> -SansEssais" + $(if ($Depot) { ' -DepotGitHub <depot>' } else { '' }) + ", puis copie dans le dossier du rapport (seule cette copie sert ensuite)")
+    if ($exeDonne) { Dire ("1. Pas de compilation (-Exe) : copie de $exeDonne (version " + (Get-Item -LiteralPath $exeDonne).VersionInfo.ProductVersion + ', sha256 ' + (Get-FileHash -LiteralPath $exeDonne -Algorithm SHA256).Hash.ToLowerInvariant() + ') dans le dossier du rapport (seule cette copie sert ensuite)') }
+    else { Dire ("1. Compiler : compiler.ps1 -Version $Version -Sortie <temp> -SansEssais" + $(if ($Depot) { ' -DepotGitHub <depot>' } else { '' }) + ", puis copie dans le dossier du rapport (seule cette copie sert ensuite)") }
     Dire ("2. Instantane (D8) : l'arbre du commit $($head.Substring(0, 12)), " + $fichiersArbre.Count + ' fichiers' + $(if ($ajouteReadme) { ' + README.md (outil\gh\README-depot.md)' } else { '' }) + ", message ""HNH Launcher $Version"" ; parent : $parentTexte")
     Dire "3. Audit de l'instantane : py -3 -I -X utf8 $audit --git <depot> --ref refs/hnh/instantane/v$Version --historique --json <rapport>"
     Dire "4. Audit de la release : --actif <rapport>\HNH Launcher.exe et --actif <notes de la release>"
-    $argsNoms = @('--git', $ici, '--ref', 'HEAD')
+    $argsNoms = @('--git', $ici, '--ref', $head)
     if ($ajouteReadme) { $argsNoms += @('--readme', $readmeDepot) }
     $cn = Controle-Noms $argsNoms
     Dire ("4 bis. Mots interdits (controle-noms.py) : l'instantane" + $(if ($GitHub) { ' avec son historique' } else { '' }) + ", l'exe et les notes ; ici, l'arbre de HEAD" + $(if ($ajouteReadme) { ' et README.md' } else { '' }) + ' : ' + $script:VerdictNoms + $(if ($cn -ne 0) { ' : ATTENTION, la vraie publication refusera' } else { '' }))
     if ($AutresPC) { Dire "ATTENTION : -AutresPC n'a plus d'effet (decision I du 13 dec. 2026 : ce PC ne donne plus rien a un autre PC) ; la publication du build se fait avec -GitHub et ne part que sur GitHub" }
-    if ($Publication) { Dire "5. Publication du build : $Publication (-Publication)" }
+    if ($Publication) {
+        Dire "5. Publication du build : $Publication (-Publication)"
+        if ($GitHub) { Simuler-Ordre ([IO.Path]::GetFullPath($Publication).TrimEnd('\')) $simLu $simTagsBuild }
+    }
     elseif ($AutresPC -or ($GitHub -and -not $essai)) {
         $lb = Join-Path $Paquet 'VODKA\launch-banc.ps1'
         $pf = Plan-Publication '<rapport>\HNH Launcher.exe' '<temp>' '<rapport>\publication.txt'
@@ -401,11 +512,12 @@ if ($Simuler) {
     if ($GitHub) {
         if ($Publication -or -not $essai) {
             Dire ('5 bis. Avant tout envoi : le launcher de la publication est l''exe de ce passage ; contenus "depot" relus (taille, SHA-256) ; fichiers "partage" compares a la precedente ; audit --publication' + $(if ($Sources) { " et --sources $Sources" } else { ' (sans -Sources, une publication qui porte vodka.exe ne part pas, plan D7)' }) + ' ; mots interdits (controle-noms.py --paquet)')
-            Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version --draft --verify-tag, puis gh release upload un par un : les contenus depot (nommes par leur SHA-256), le code source, HNH.Launcher.exe (empreinte reverifiee juste avant), hnh-publication.sig, hnh-publication.json ; tout est relu sur GitHub, puis gh release edit --draft=false ; refs/hnh/publie"
+            Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version --draft --verify-tag, puis gh release upload un par un : les contenus depot (nommes par leur SHA-256), le code source, HNH.Launcher.exe (empreinte reverifiee juste avant), hnh-publication.sig, hnh-publication.json ; tout est relu sur GitHub, puis gh release edit --draft=false --latest ; la derniere release relue (elle doit etre v$Version) ; refs/hnh/publie ; la publication rangee dans maj-hnh\publications-github (6e)"
         } else {
             Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version <rapport>\HNH Launcher.exe --verify-tag (empreinte reverifiee juste avant), refs/hnh/publie (essai sans -Publication : le launcher seul)"
         }
     } else { Dire '6. GitHub : rien (sans -GitHub)' }
+    if ($script:refuserait) { Dire 'SIMULATION : la vraie publication refuserait (ATTENTION ci-dessus) : code 1'; Remettre-Environnement; exit 1 }
     Remettre-Environnement
     exit 0
 }
@@ -459,6 +571,12 @@ $parentTexte = if ($parent) { $parent.Substring(0, 12) } else { 'aucun (commit o
 if (-not $GitHub) { $parentTexte += ' (provisoire : refait sur le dernier commit de GitHub au moment de publier)' }
 
 # 1. Compiler, hors de sortie\ (m1), puis la copie du rapport : la seule qui sert ensuite.
+# (1.7.0) Avec -Exe : pas de compilation (le banc tourne) ; l'exe donne, compile depuis -Commit, est copie de meme.
+$exe = Join-Path $dossierRapport 'HNH Launcher.exe'
+if ($exeDonne) {
+    Copy-Item -LiteralPath $exeDonne -Destination $exe -Force
+    Noter ("1. pas de compilation (-Exe) : $exeDonne, compile depuis le commit $head")
+} else {
 $compilation = Join-Path $env:TEMP ('hnh-publier-compilation-' + $PID)
 if (Test-Path -LiteralPath $compilation) { Remove-Item -LiteralPath $compilation -Recurse -Force }
 # (1.6.0 : le launcher compile lit le depot ou il est publie, -DepotGitHub.)
@@ -467,9 +585,9 @@ if ($Depot) { $argsCompil += @('-DepotGitHub', $Depot) }
 $c = Lancer 'powershell' $argsCompil
 $compile = Join-Path $compilation 'HNH Launcher.exe'
 if ($c -ne 0 -or -not (Test-Path -LiteralPath $compile)) { Arreter "compilation ratee (code $c)" }
-$exe = Join-Path $dossierRapport 'HNH Launcher.exe'
 Copy-Item -LiteralPath $compile -Destination $exe -Force
 Remove-Item -LiteralPath $compilation -Recurse -Force
+}
 $vExe = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
 if ($vExe -notlike "$Version*") { Arreter "le programme compile dit la version $vExe, pas $Version" }
 $shaExe = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -671,6 +789,48 @@ if ($pubGitHub) {
     Noter ("5 bis. publication " + [string]$mGh.version + " : " + $actifs.Count + ' contenu(s) "depot" pour la release, ' + (($actifs | Measure-Object -Property Taille -Sum).Sum) + ' octets ; fichiers "partage" : ' + $nPartageGh + ' (jamais sur GitHub)')
 }
 
+# 5 ter (1.7.1, revue de la 1.7.1, B1) L'ordre des publications, avant tout envoi. Une mise a jour du build seul
+# (publier-build.ps1, release build-<nom>) et cette publication ne doivent jamais porter le meme nom avec deux contenus :
+# un PC qui a l'une prendrait l'autre pour une reparation. La derniere release de GitHub doit porter la precedente de
+# cette publication (ou cette publication meme : reprise) ; aucune release ni aucun tag build-<nom> ; aucune autre
+# publication de ce nom rangee sur ce PC. Sinon, rien n'est envoye : celle-ci est a refaire sur la derniere.
+$script:shaPubGh = ''
+if ($GitHub -and $pubGitHub) {
+    $nomPub = [string]$mGh.version
+    $precPub = $(if ($mGh.PSObject.Properties['precedente']) { [string]$mGh.precedente } else { '' })
+    $script:shaPubGh = Sha-Fichier $manifesteGh
+    $autre = Rangee-Autre $nomPub $pubGitHub $script:shaPubGh
+    if ($autre) { Arreter ("une autre publication $nomPub est deja rangee dans $autre (autre manifeste) : deux publications auraient le meme nom ; rien n'est envoye (celle-ci est a refaire sous un autre nom)") }
+    $fPrec = Chercher-Precedent $mGh $pubGitHub
+    if ($null -eq $fPrec) { Arreter ("la publication precedente $precPub est introuvable sur ce PC : l'ordre des publications ne peut pas etre verifie ; rien n'est envoye") }
+    $shaPrec = $(if ($fPrec) { Sha-Fichier $fPrec } else { '' })
+    $lusGh = @(Releases-GitHub)
+    $tagBuild = 'build-' + $nomPub
+    $memeNom = @($lusGh | Where-Object { [string]$_.tagName -eq $tagBuild }) | Select-Object -First 1
+    if ($memeNom) {
+        Arreter ("la release $tagBuild" + $(if ($memeNom.isDraft) { ' (en brouillon)' } else { '' }) + " existe deja sur GitHub : une mise a jour du build seul porte deja le nom $nomPub ; deux publications de ce nom auraient deux contenus, et un PC qui a l'une prendrait l'autre pour une reparation ; rien n'est envoye. Celle-ci est a refaire sur la derniere publication" + $(if ($memeNom.isDraft) { ", ou ce brouillon abandonne est a supprimer sur GitHub" } else { '' }))
+    }
+    $c = Git-Reseau ls-remote --tags $url ('refs/tags/' + $tagBuild)
+    if ($c -ne 0) { Arreter "GitHub ne repond pas (git ls-remote du tag $tagBuild, code $c) : rien n'est envoye" }
+    if (@($script:Sortie | Where-Object { [string]$_ -match ('\srefs/tags/' + [regex]::Escape($tagBuild) + '(\^\{\})?$') }).Count -gt 0) {
+        Arreter ("le tag $tagBuild existe deja sur GitHub : une mise a jour du build seul porte deja le nom $nomPub ; rien n'est envoye. Celle-ci est a refaire sur la derniere publication")
+    }
+    $derniere = @($lusGh | Where-Object { $_.isLatest }) | Select-Object -First 1
+    if ($null -eq $derniere) {
+        if ($shaPrec) { Arreter ("GitHub n'a pas de derniere release (latest), alors que la publication $nomPub suit $precPub : rien n'est envoye") }
+        Noter "5 ter. ordre : GitHub n'a pas de derniere release, et la publication $nomPub n'a pas de precedente"
+    } else {
+        $tagD = [string]$derniere.tagName
+        $md = Manifeste-De-Release $tagD
+        if ($md.Sha -and $md.Sha -eq $script:shaPubGh) { Noter "5 ter. ordre : la derniere release de GitHub ($tagD) porte deja la publication $nomPub (reprise) ; ni release ni tag $tagBuild" }
+        elseif ($shaPrec -and $md.Sha -eq $shaPrec) { Noter ("5 ter. ordre : la derniere release de GitHub ($tagD) porte la precedente $precPub (meme manifeste que $fPrec) ; ni release ni tag $tagBuild ; " + @($lusGh).Count + ' release(s) lue(s)') }
+        elseif (-not $shaPrec -and -not $md.Sha) { Noter "5 ter. ordre : la publication $nomPub n'a pas de precedente, et la derniere release de GitHub ($tagD) n'a pas de manifeste" }
+        else {
+            Arreter ("la derniere release de GitHub ($tagD" + $(if ($md.Sha) { ', publication ' + $md.Version } else { ', sans manifeste' }) + ") n'est pas la precedente " + $(if ($precPub) { $precPub } else { '(aucune)' }) + " de la publication $nomPub : une autre publication est passee avant (par exemple une mise a jour du build seul) ; rien n'est envoye. Celle-ci est a refaire sur la derniere publication")
+        }
+    }
+}
+
 # La release telle que GitHub la voit : $null si elle n'existe pas ; arret si gh ne repond pas.
 function Lire-Release([string]$tag) {
     $c = Lancer $Gh @('release', 'view', $tag, '--repo', $Depot, '--json', 'tagName,isDraft,assets,url') -Muet
@@ -747,9 +907,38 @@ if ($GitHub) {
         if ($manquent.Count -gt 0) { Arreter ("la release $tag n'a pas tous ses fichiers sur GitHub (" + (($manquent | Select-Object -First 3 | ForEach-Object { $_.Nom }) -join ', ') + ") : elle reste en brouillon") }
         Noter ("6c. release ${tag} : " + $attendus.Count + ' fichiers sur GitHub (' + $envoyes + ' envoye(s) par ce passage) : ' + $actifs.Count + ' contenus de la publication ' + [string]$mGh.version + ', HNH.Launcher.exe (sha256 ' + $shaExe + '), signature, manifeste' + $(if ($Sources) { ', code source' } else { '' }))
         if ($rel.isDraft) {
-            $c = Lancer $Gh @('release', 'edit', $tag, '--repo', $Depot, '--draft=false')
-            if ($c -ne 0) { Arreter "gh release edit --draft=false a echoue (code $c) : la release $tag reste en brouillon, avec tous ses fichiers" }
-            Noter "6c. release $tag publiee"
+            $c = Lancer $Gh @('release', 'edit', $tag, '--repo', $Depot, '--draft=false', '--latest')
+            if ($c -ne 0) { Arreter "gh release edit --draft=false --latest a echoue (code $c) : la release $tag reste en brouillon, avec tous ses fichiers" }
+            Noter "6c. release $tag publiee et marquee latest"
+        }
+        # (1.7.1, B1) Les launchers lisent releases/latest : la derniere release de GitHub doit etre celle-ci (5 ter a vu que
+        # la derniere portait la precedente, ou celle-ci).
+        $dern = @(Releases-GitHub | Where-Object { $_.isLatest }) | Select-Object -First 1
+        if ($null -eq $dern -or [string]$dern.tagName -ne $tag) {
+            $c = Lancer $Gh @('release', 'edit', $tag, '--repo', $Depot, '--latest')
+            if ($c -ne 0) { Arreter "gh release edit --latest a echoue (code $c) : la release $tag est publiee, mais pas la derniere ; relancer la meme commande" }
+            $dern = @(Releases-GitHub | Where-Object { $_.isLatest }) | Select-Object -First 1
+        }
+        if ($null -eq $dern -or [string]$dern.tagName -ne $tag) { Arreter ("la derniere release de GitHub n'est pas $tag (" + $(if ($dern) { [string]$dern.tagName } else { 'aucune' }) + ") : les launchers ne la verraient pas ; relancer la meme commande") }
+        Noter "6d. la derniere release de GitHub est $tag : les launchers la trouvent"
+        # (1.7.1, B1) La publication rangee dans maj-hnh\publications-github : la precedente de la suivante (publier-build.ps1
+        # et publier.ps1 la cherchent la). Jamais dans la vraie racine pendant un essai.
+        $nomPub = [string]$mGh.version
+        $dpg = Join-Path $Racine 'maj-hnh\publications-github'
+        $range = Join-Path $dpg $nomPub
+        if ($essai -and [IO.Path]::GetFullPath($Racine).TrimEnd('\') -ieq 'C:\GTA6-PC') { Noter "6e. essai : rien n'est range dans la vraie racine" }
+        elseif ([IO.Path]::GetFullPath($range).TrimEnd('\') -ieq $pubGitHub) { Noter "6e. publication deja rangee : $range" }
+        elseif (Test-Path -LiteralPath $range) {
+            $fr = Join-Path $range 'hnh-publication.json'
+            if ((Test-Path -LiteralPath $fr) -and (Sha-Fichier $fr) -eq $script:shaPubGh) { Noter "6e. publication deja rangee : $range" }
+            else { Noter "ATTENTION : $range existe avec un autre contenu : la publication n'y est pas rangee (a regarder)" }
+        } else {
+            New-Item -ItemType Directory -Force $dpg | Out-Null
+            $tmp = $range + '.copie'
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+            Copy-Item -LiteralPath $pubGitHub -Destination $tmp -Recurse
+            Rename-Item -LiteralPath $tmp -NewName $nomPub
+            Noter "6e. publication rangee dans $range (la precedente de la suivante)"
         }
     } elseif ($null -eq $rel) {
         Verifier-Exe 'juste avant gh release create'

@@ -1,5 +1,5 @@
 # -*- coding: ascii -*-
-"""HNH Launcher : les mots interdits, dans tout ce qui part (tache 95, 13 dec. 2026). Ecrit par Claude pour HNH.
+r"""HNH Launcher : les mots interdits, dans tout ce qui part (tache 95, 13 dec. 2026). Ecrit par Claude pour HNH.
 
 Cherche MOTIF (trois mots, ecrits ici de facon a ne pas se trouver eux-memes : ce fichier part avec le code)
 dans ce qui va sur GitHub, sur les autres PC, ou s'affiche :
@@ -17,14 +17,18 @@ dans ce qui va sur GitHub, sur les autres PC, ou s'affiche :
   --compte <nom>                   le nom du compte GitHub du depot (sinon : la ligne "depot :" de
                                    outil\gh\connexion-faite.txt ; "" : aucun).
 
-Deux exceptions seulement :
+Trois exceptions seulement :
   - le nom EXACT du compte, dans une adresse du depot (github.com/<compte>/..., <compte>/hnh-build) ; sans compte
     connu, rien n'est ignore (revue de la 1.5.2, M1 : un autre mot a cette place est lu comme le reste) ;
   - le nom francais de l'edition Home de Windows : une seule ligne de src/Diagnostic.cs, et sa chaine dans le
-    programme compile. Il ne designe personne.
+    programme compile. Il ne designe personne ;
+  - (1.7.0) le pseudonyme EXACT d'un contributeur que VODKA remercie dans son CHANGELOG (VODKA 0.7.1, ligne 58),
+    seulement dans un texte officiel de VODKA a l'octet pres : dans un paquet, son entree de hnh-publication.json
+    porte vodka_url (la release de l'auteur de VODKA) et son contenu a l'empreinte annoncee. Ce n'est pas notre
+    texte et il ne designe pas le joueur ; le reste du fichier est lu comme le reste.
 Code de sortie : 0 rien trouve ; 1 au moins un mot trouve ; 2 erreur d'usage ou de lecture.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, hashlib, json, os, re, subprocess, sys
 
 MOTIF = re.compile(r'(?i)l[u]cas|fr[e\u00e8\u00e9]res?\b|famill[e]')
 # Le compte du depot : --compte, sinon la ligne "depot : <compte>/<nom>" de ce fichier (comme publier.ps1).
@@ -39,6 +43,9 @@ EDITION_US = bytes([2 * len(EDITION_MOT) + 1]) + EDITION_MOT.encode('utf-16-le')
 EXT_TEXTE = {'', '.txt', '.md', '.html', '.htm', '.json', '.ps1', '.psm1', '.cmd', '.bat', '.ini', '.cfg',
              '.toml', '.xml', '.csv', '.yml', '.yaml', '.sig', '.cs', '.rs', '.py', '.manifest', '.config'}
 NOS_PROGRAMMES = {'hnh launcher.exe', 'hnh-setup.exe', 'hnh-maj.exe'}
+# (1.7.0) La troisieme exception : la release officielle de VODKA, et ce pseudonyme seul (ecrit en deux morceaux).
+VODKA_RELEASES = 'https://github.com/skuza-oss/vodka/releases/download/'
+PSEUDOS_VODKA = re.compile(r'(?i)(?<![A-Za-z0-9-])l' + r'ucasreis1(?![A-Za-z0-9-])')
 EXTRAITS_PAR_FICHIER = 3
 
 
@@ -75,12 +82,18 @@ class Controle:
         self.adresses = 0
         self.edition = 0
         self.tiers = []
+        self.pseudos = 0         # (1.7.0) la troisieme exception
 
-    def texte(self, ou, t, chemin=''):
+    def texte(self, ou, t, chemin='', officiel=False):
         n = len(self.adresse.findall(t)) if self.adresse else 0
         if n:
             self.adresses += n
             t = self.adresse.sub(lambda m: ' ' * len(m.group(0)), t)
+        if officiel:
+            n = len(PSEUDOS_VODKA.findall(t))
+            if n:
+                self.pseudos += n
+                t = PSEUDOS_VODKA.sub(lambda m: ' ' * len(m.group(0)), t)
         if chemin == EDITION_FICHIER:
             n = len(EDITION_LIGNE.findall(t))
             if n:
@@ -91,7 +104,7 @@ class Controle:
             extrait = re.sub(r'[\x00-\x1f\ufffd]', ' ', t[a:z]).strip()
             self.trouves.setdefault(ou, []).append(extrait)
 
-    def octets_(self, ou, b, chemin='', programme=False):
+    def octets_(self, ou, b, chemin='', programme=False, officiel=False):
         """Un fichier : en UTF-8, et en UTF-16 (aux deux alignements) pour un programme ou un fichier binaire."""
         self.fichiers += 1
         self.octets += len(b)
@@ -100,10 +113,10 @@ class Controle:
             if n:
                 self.edition += n
                 b = b.replace(EDITION_US, b'\x00' * len(EDITION_US))
-        self.texte(ou, b.decode('utf-8', 'replace'), chemin)
+        self.texte(ou, b.decode('utf-8', 'replace'), chemin, officiel)
         if programme or b'\x00' in b[:65536] or b[:2] in (b'\xff\xfe', b'\xfe\xff'):
-            self.texte(ou + ' (UTF-16)', b.decode('utf-16-le', 'replace'), chemin)
-            self.texte(ou + ' (UTF-16, decale)', b[1:].decode('utf-16-le', 'replace'), chemin)
+            self.texte(ou + ' (UTF-16)', b.decode('utf-16-le', 'replace'), chemin, officiel)
+            self.texte(ou + ' (UTF-16, decale)', b[1:].decode('utf-16-le', 'replace'), chemin, officiel)
 
 
 def git(depot, *args, entree=None):
@@ -181,12 +194,15 @@ def depot(c, x):
 
 def paquet(c, racine):
     noms = {}
+    officiels = {}   # (1.7.0) contenu -> empreinte annoncee, pour les entrees de la release officielle de VODKA
     for d, _, fs in os.walk(racine):
         if 'hnh-publication.json' in fs:
             with open(os.path.join(d, 'hnh-publication.json'), encoding='utf-8') as f:
                 m = json.load(f)
             for e in m.get('fichiers', []):
                 noms[os.path.normcase(os.path.join(d, e['sha256']))] = e['chemin']
+                if str(e.get('vodka_url', '')).startswith(VODKA_RELEASES):
+                    officiels[os.path.normcase(os.path.join(d, e['sha256']))] = e['sha256'].lower()
     for d, _, fs in os.walk(racine):
         for n in sorted(fs):
             p = os.path.join(d, n)
@@ -199,7 +215,9 @@ def paquet(c, racine):
                     c.octets_(ou, f.read(), '', programme=True)
             elif ext in EXT_TEXTE:
                 with open(p, 'rb') as f:
-                    c.octets_(ou, f.read(), '')
+                    b = f.read()
+                sha = officiels.get(os.path.normcase(p))
+                c.octets_(ou, b, '', officiel=sha is not None and hashlib.sha256(b).hexdigest() == sha)
             else:
                 c.tiers.append(feuille)
 
@@ -246,9 +264,9 @@ def main():
         v = c.trouves[ou]
         print('TROUVE %s : %d fois ; %s' % (ou, len(v), ' | '.join(v[:EXTRAITS_PAR_FICHIER])))
     print('lu : %s ; %d fichiers, %.1f Mo ; nom du compte dans une adresse GitHub ignore : %d (%s) ; edition de Windows '
-          'ignoree : %d ; fichiers de tiers non lus : %d' % (' ; '.join(lu), c.fichiers, c.octets / 1048576, c.adresses,
-                                                             'compte connu' if compte else 'aucun compte connu', c.edition,
-                                                             len(c.tiers)))
+          'ignoree : %d ; pseudonyme d\'un contributeur dans un texte officiel de VODKA ignore : %d ; fichiers de tiers '
+          'non lus : %d' % (' ; '.join(lu), c.fichiers, c.octets / 1048576, c.adresses,
+                             'compte connu' if compte else 'aucun compte connu', c.edition, c.pseudos, len(c.tiers)))
     if total:
         print('VERDICT : TROUVE (%d occurrences dans %d fichiers)' % (total, len(c.trouves)))
         return 1

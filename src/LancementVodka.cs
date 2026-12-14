@@ -191,7 +191,8 @@ namespace Hnh
             return new Commande
             {
                 Programme = PowerShell(),
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + e.BancJouer + "\" -Paquet " + p.Cle + " -Image " + (i ?? ImageVodka.De(ImageVodka.ParDefaut)).Cle + plus + (simuler ? " -Simuler" : ""),
+                // (1.7.1) Le banc ne reçoit que les images qu'il connaît (le 2K DLSS Équilibré lui donne le 2K DLSS Qualité).
+                Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + e.BancJouer + "\" -Paquet " + p.Cle + " -Image " + ImageVodka.PourLeBanc(i).Cle + plus + (simuler ? " -Simuler" : ""),
                 Dossier = Path.GetDirectoryName(e.BancJouer),
             };
         }
@@ -227,7 +228,13 @@ namespace Hnh
             // lit hnh-pc.ini la change (Vodka.Console dit laquelle est donnée).
             string consolePc;
             string filsPc = InstallUnClic.ProfilPc.Lire(p.Dossier, out consolePc);
-            if (filsPc != null) r.Add("LARP_SUBRENDER_WORKERS=" + filsPc);
+            // (1.7.1, chantier P4) Quand le paquet pose lui-même LARP_HNH_PLACEMENT = '1' (dans son launch-banc.ps1, une fois
+            // le placement validé au banc et publié), la couche compte ses fils d'après le processeur : une valeur donnée
+            // gagnerait sur ce calcul, le launcher ne la passe plus. Avant, rien ne change.
+            if (filsPc != null && !p.PlacementHnh()) r.Add("LARP_SUBRENDER_WORKERS=" + filsPc);
+            // (1.7.1) Les préréglages de ce PC (ConfigPc ; K4, paragraphes 2 et 3) : HNH build, sans banc, sauf « réglages
+            // d'origine » (EtatVodka.Prereglages). Aucun nombre de fils n'y est fixé.
+            r.AddRange(e.Prereglages(p));
             // (Revue 55, remarque 3.2 : la valeur en cause peut être la partie, les touches ou la taille.)
             foreach (string x in r)
                 if (x.IndexOfAny(new[] { ',', '"', '%' }) >= 0) throw new InvalidOperationException("une valeur passée au jeu contient une virgule, un guillemet ou un % (" + x + ") : elle ne peut pas lui être passée");

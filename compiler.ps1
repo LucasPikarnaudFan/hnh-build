@@ -15,7 +15,7 @@
 # aucune publication (interrupteur ferme). Ce fichier ne contient jamais de cle privee.
 # Code de sortie : 0 si tout est compile, 1 en cas d'erreur, 3 si le jeu tourne (rien n'est fait).
 param(
-    [string]$Version = '1.7.0',
+    [string]$Version = '1.7.1',
     [string]$Sortie = '',
     [string[]]$Definitions = @(),
     [string]$DepotGitHub = '',

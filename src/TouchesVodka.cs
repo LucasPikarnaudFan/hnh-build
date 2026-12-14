@@ -159,6 +159,9 @@ namespace Hnh
 
         // Les actions, groupées comme dans le relevé des touches (T3 à T6) ; les noms et les alias sont
         // ceux de mnk.rs (CONTROLS, BUTTONS, AXES).
+        // (1.7.1, pour les essais : aucune version écrite en dur dans ces textes.)
+        internal static string[][] Catalogue { get { return Liste; } }
+
         static readonly string[][] Liste =
         {
             // { clé, libellé, rôle, groupe, unique (« 1 »), alias séparés par | }
@@ -185,7 +188,7 @@ namespace Hnh
             new[] { "AircraftYawLeft", "Palonnier gauche", "En avion.", "Véhicules", "1", "aircraft_yaw_left|YawLeft" },
             new[] { "AircraftYawRight", "Palonnier droit", "En avion.", "Véhicules", "1", "aircraft_yaw_right|YawRight" },
             // (1.7.0) Les actions de VODKA 0.7.1 (la 7e colonne : la première version de VODKA qui les connaît).
-            new[] { "Horn", "Klaxon", "Au volant (VODKA 0.7.1 : Ctrl et Maj servent à se pencher).", "Véhicules", "1", "", "0.7.0" },
+            new[] { "Horn", "Klaxon", "Au volant (Ctrl et Maj y servent à se pencher).", "Véhicules", "1", "", "0.7.0" },
             new[] { "AircraftPitchForward", "Piquer (nez vers le bas)", "En avion. Les deux directions liées : avancer et reculer servent aux gaz.", "Véhicules", "", "", "0.7.0" },
             new[] { "AircraftPitchBack", "Cabrer (nez vers le haut)", "En avion. Sans touche pour l'une des deux : avancer et reculer refont piquer et cabrer.", "Véhicules", "", "", "0.7.0" },
             new[] { "AircraftGear", "Train d'atterrissage", "En avion : sortir ou rentrer le train (passe avant le lancer rapide).", "Véhicules", "1", "aircraft_gear|LandingGear", "0.7.0" },

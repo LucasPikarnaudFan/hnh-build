@@ -113,6 +113,7 @@ namespace Hnh
                 UnAutrePc(d);
                 Vodka071(d, modele);
                 CorrectifGameDir(d, modele);
+                Config171(d, modele, e);
                 Banc(d, e);
                 MessagesLongs(d, e);
                 ParPcEtReglages();
@@ -162,7 +163,11 @@ namespace Hnh
             }
             if (v != null)
             {
-                Verif("les touches communes sont celles à côté de vodka.exe de la copie de référence (celles du menu F10 de « GTA 6 »)", v.Touches == Path.Combine(v.Bin, "bindings.ini") && File.Exists(v.Touches), v.Touches);
+                // (1.7.1, correctif de l'essai) Depuis la 1.7.0, « vodka » peut lancer un autre programme (outil\vodka071-tel-quel) :
+                // les touches communes sont celles du dossier commun (D1), à côté du vodka.exe de la copie de référence.
+                Verif("les touches communes sont celles du dossier commun (VODKA\\bindings.ini de la copie de référence : celles du menu F10 de « GTA 6 »)",
+                    Vodka.Memes(v.Touches, Path.Combine(v.Donnees, "VODKA", "bindings.ini")) && File.Exists(v.Touches) && (!v.DonneesAPart || Vodka.Memes(v.Donnees, Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(e.BancJouer)), "vodka-0.6.3"))),
+                    v.Touches + (v.DonneesAPart ? " (programme : " + v.Dossier + ")" : ""));
                 Verif("la partie du joueur est dans le paquet commun (au moins un fichier)", Directory.Exists(v.Sauvegardes) && Directory.EnumerateFiles(v.Sauvegardes, "*", SearchOption.AllDirectories).Any(), v.Sauvegardes);
                 string t = v.DerniereTaille();
                 Verif("la taille de la dernière partie se lit dans play.log (ou pas encore de partie)", t == "" || Regex.IsMatch(t, @"^\d{3,5}x\d{3,5}$"), t.Length > 0 ? t : "aucune");
@@ -281,11 +286,16 @@ namespace Hnh
             b = new IniVodka(f2);
             b.Poser("hdr", "off");
             Verif("une section absente va à la fin", b.Texte() == "[audio]\nvolume = 5\n\n[picture]\nhdr = off\n" && b.Image() == null);
-            Verif("les quatre images ont les tailles, modes et clés du banc (1080, 1440, 4k, 1440n)", ImageVodka.De("1080").Taille == "1920x1080" && ImageVodka.De("1080").Mode == "native" && ImageVodka.De("2k").Taille == "2560x1440" && ImageVodka.De("1440p").Mode == "quality"
+            Verif("les quatre images du banc ont ses tailles, modes et clés (1080, 1440, 4k, 1440n)", ImageVodka.De("1080").Taille == "1920x1080" && ImageVodka.De("1080").Mode == "native" && ImageVodka.De("2k").Taille == "2560x1440" && ImageVodka.De("1440p").Mode == "quality"
                 && ImageVodka.De("2160p").Taille == "3840x2160" && ImageVodka.De("4K").Mode == "performance" && ImageVodka.De("natif").Cle == "1440n" && ImageVodka.De("1440n").Taille == "2560x1440" && ImageVodka.De("dlaa").Mode == "native"
-                && ImageVodka.De(ImageVodka.ParDefaut).Cle == "1440" && ImageVodka.De("720") == null && string.Join(",", ImageVodka.Toutes.Select(i => i.Cle)) == "1080,1440,4k,1440n");
-            Verif("2K DLSS Qualité et 2K natif se distinguent par le mode (même taille)", ImageVodka.Lue("2560x1440", "dlss", "quality") == ImageVodka.De("1440") && ImageVodka.Lue("2560x1440", "DLSS", "native") == ImageVodka.De("1440n")
-                && ImageVodka.Lue("2560x1440", "dlss", "balanced") == null && ImageVodka.Lue("2560x1440", "fsr", "native") == null && ImageVodka.Lue("1920x1080", "dlss", "native") == ImageVodka.De("1080"));
+                && ImageVodka.De(ImageVodka.ParDefaut).Cle == "1440" && ImageVodka.De("720") == null && string.Join(",", ImageVodka.DuBanc.Select(i => i.Cle)) == "1080,1440,4k,1440n" && ImageVodka.DuBanc.All(i => i.Banc));
+            // (1.7.1) La cinquième, celle de la config BASSE : jamais donnée au banc (jouer.ps1 refuse un mot qu'il ne connaît pas).
+            Verif("1.7.1 : une cinquième image, 2K DLSS Équilibré (1440e, 2560 × 1440, balanced, scène 1485 × 835), hors du banc, qui reçoit alors le 2K DLSS Qualité",
+                string.Join(",", ImageVodka.Toutes.Select(i => i.Cle)) == "1080,1440,4k,1440n,1440e" && ImageVodka.De("1440e").Taille == "2560x1440" && ImageVodka.De("1440e").Mode == "balanced"
+                && ImageVodka.De("1440e").Scene == "1485 × 835" && !ImageVodka.De("1440e").Banc && ImageVodka.De("equilibre") == ImageVodka.De("1440e") && ImageVodka.De("balanced") == ImageVodka.De("1440e")
+                && ImageVodka.PourLeBanc(ImageVodka.De("1440e")).Cle == "1440" && ImageVodka.PourLeBanc(null).Cle == "1440" && ImageVodka.PourLeBanc(ImageVodka.De("1440n")).Cle == "1440n" && ImageVodka.PourLeBanc(ImageVodka.De("4k")).Cle == "4k");
+            Verif("2K DLSS Qualité, 2K natif et 2K DLSS Équilibré se distinguent par le mode (même taille)", ImageVodka.Lue("2560x1440", "dlss", "quality") == ImageVodka.De("1440") && ImageVodka.Lue("2560x1440", "DLSS", "native") == ImageVodka.De("1440n")
+                && ImageVodka.Lue("2560x1440", "dlss", "balanced") == ImageVodka.De("1440e") && ImageVodka.Lue("2560x1440", "dlss", "performance") == null && ImageVodka.Lue("2560x1440", "fsr", "native") == null && ImageVodka.Lue("1920x1080", "dlss", "native") == ImageVodka.De("1080"));
 
             // Les valeurs conseillées : jamais une baisse de qualité sur une carte de 16 Go.
             var grand = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 16L << 30 } };
@@ -814,8 +824,8 @@ namespace Hnh
             var grand = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 16L << 30 } };
             var huit = new Diagnostic { Choisie = new CarteGraphique { Nom = "carte d'essai", Fabricant = "nvidia", MemoireDediee = 8L << 30 } };
             string cg = ImageVodka.Conseil(grand), c8 = ImageVodka.Conseil(huit), c0 = ImageVodka.Conseil(null);
-            Verif("2.6 : le conseil d'image vient de la carte de ce PC (16 Go : les quatre ; 8 Go : 2K DLSS Qualité ou 1080p DLAA ; inconnue : 2K DLSS Qualité)",
-                cg.Contains("carte de 16 Go") && cg.Contains("les quatre images") && c8.Contains("carte de 8 Go") && c8.Contains("2K DLSS Qualité ou 1080p DLAA") && c0.Contains("2K DLSS Qualité pour commencer")
+            Verif("2.6 : sans config connue (RAM non lue), le conseil d'image vient de la carte de ce PC (16 Go : toutes ; 8 Go : 2K DLSS Qualité ou 1080p DLAA ; inconnue : 2K DLSS Qualité)",
+                cg.Contains("carte de 16 Go") && cg.Contains("toutes les images") && c8.Contains("carte de 8 Go") && c8.Contains("2K DLSS Qualité ou 1080p DLAA") && c0.Contains("2K DLSS Qualité pour commencer")
                 && new[] { cg, c8, c0 }.All(x => x.EndsWith("C'est ton choix à chaque partie.", StringComparison.Ordinal) && !x.Contains("piste de FPS")), cg + " | " + c8 + " | " + c0);
         }
 
@@ -1029,7 +1039,7 @@ namespace Hnh
             PaquetVodka v = e.De("vodka"), h = e.De("hnh-vodka");
             if (v == null || !v.Pret) { Verif("la copie de référence est là pour simuler", false); return; }
             int code;
-            foreach (ImageVodka im in ImageVodka.Toutes)
+            foreach (ImageVodka im in ImageVodka.DuBanc)
             {
                 List<string> l = Simuler(LancementVodka.Partie(e, v, im, im.Taille, true), v, Path.Combine(d, "banc", "vodka-" + im.Cle + ".txt"), out code);
                 string image = Ligne(l, "[simuler] Image : "), ecrit = Ligne(l, "[simuler] remettrait ");
@@ -1135,6 +1145,228 @@ namespace Hnh
                 }
                 Verif("2.1 de bout en bout : les lignes « il manque un fichier » de " + Path.GetFileName(s) + " sont trouvées", trouvees > 0, trouvees + " ligne(s)");
             }
+        }
+
+        // ---------- (1.7.1) Les trois configs, les préréglages de K4, le retour ; versions lues ; BUILD.txt ; copies ----------
+
+        static void Config171(string d, string modele, EtatVodka reel)
+        {
+            Titre("1.7.1 : config de chaque PC (GROSSE, MOYENNE, BASSE), préréglages de K4, retour ; versions lues ; BUILD.txt ; copies du launcher");
+            const long Gio = 1L << 30;
+            Func<double, long> go = x => (long)(x * Gio);
+            string[] interdits = { "LARP_HNH_BUDGET_CARTE_MB", "LARP_KEPT_MIPS_MB", "LARP_SUBRENDER_WORKERS", "LARP_THIN_THREADS", "LARP_INFLATE_CACHE_MB", "LARP_DSTORAGE_WORKERS",
+                "LARP_PIPELINE_WORKERS", "LARP_PRELOAD_NO_DEPTH", "LARP_HOST_RAM_FLOOR_MB", "LARP_KEEP_GRAPHICS_PIPELINES", "LARP_PIPELINE_RECOVERY", "LARP_DRIVER_CACHE_TRIM", "LARP_LAZY_PIPELINES" };
+            const string c12 = "LARP_ALIAS_SHARE=1,LARP_TEX_BLOCK_MB=32,LARP_CARD_HEAP_MB=64", p16 = "LARP_ARENA_KEEP=64";
+            // 1. Les règles de configs.md (paragraphe 4) et les préréglages de K4 (paragraphes 2 et 3), cas par cas.
+            var cas = new[]
+            {
+                new { Carte = "NVIDIA GeForce RTX 5080", Mem = 15.92, Ram = 31.8, Niveau = ConfigPc.Grosse, Image = "1440n", Vars = "", Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 5070", Mem = 11.94, Ram = 31.8, Niveau = ConfigPc.Moyenne, Image = "1440", Vars = c12, Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 4070", Mem = 11.72, Ram = 15.8, Niveau = ConfigPc.Basse, Image = "1440e", Vars = c12 + "," + p16, Ram16 = "16go" },
+                new { Carte = "NVIDIA GeForce RTX 4070", Mem = 11.72, Ram = 31.8, Niveau = ConfigPc.Basse, Image = "1440e", Vars = c12, Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 5070 Ti", Mem = 15.6, Ram = 31.8, Niveau = ConfigPc.Grosse, Image = "1440n", Vars = "", Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 4080", Mem = 15.6, Ram = 15.8, Niveau = ConfigPc.Basse, Image = "1440e", Vars = p16, Ram16 = "16go" },
+                new { Carte = "NVIDIA GeForce RTX 4070 Ti SUPER", Mem = 15.6, Ram = 31.8, Niveau = ConfigPc.Moyenne, Image = "1440", Vars = "", Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 4070 SUPER", Mem = 11.72, Ram = 31.8, Niveau = ConfigPc.Moyenne, Image = "1440", Vars = c12, Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 3080 Ti", Mem = 11.72, Ram = 31.8, Niveau = ConfigPc.Basse, Image = "1440e", Vars = c12, Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 4060", Mem = 7.8, Ram = 15.8, Niveau = ConfigPc.SousBasse, Image = "", Vars = p16, Ram16 = "16go" },
+                new { Carte = "Carte d'essai sans nom connu", Mem = 16.0, Ram = 31.8, Niveau = ConfigPc.Moyenne, Image = "1440", Vars = "", Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 4090 Laptop GPU", Mem = 16.0, Ram = 31.8, Niveau = ConfigPc.Moyenne, Image = "1440", Vars = "", Ram16 = "normal" },
+                new { Carte = "", Mem = 0.0, Ram = 31.8, Niveau = ConfigPc.Inconnue, Image = "", Vars = "", Ram16 = "normal" },
+                new { Carte = "NVIDIA GeForce RTX 5080", Mem = 15.92, Ram = 0.0, Niveau = ConfigPc.Inconnue, Image = "", Vars = "", Ram16 = "normal" },
+            };
+            var faux = new List<string>();
+            foreach (var x in cas)
+            {
+                ConfigPc c = ConfigPc.Classer(x.Carte, go(x.Mem), "DirectX", go(x.Ram));
+                string vars = string.Join(",", c.Variables);
+                bool bon = c.Niveau == x.Niveau && c.CleImage == x.Image && vars == x.Vars && c.ModeRam == x.Ram16 && !c.Variables.Any(v => interdits.Any(i => v.StartsWith(i + "=", StringComparison.Ordinal)));
+                if (!bon) faux.Add(x.Carte + " " + x.Mem + " Gio, " + x.Ram + " Gio : " + c.Niveau + ", « " + c.CleImage + " », « " + vars + " », " + c.ModeRam + " (" + c.Pourquoi + ")");
+            }
+            Verif("configs.md paragraphe 4 et K4 : " + cas.Length + " PC d'essai rangés (5080 GROSSE ; 5070 MOYENNE + « carte 12 Go » ; 4070 et 16 Go BASSE + les deux ; 4070 BASSE par son indice ; 4060 sous la BASSE ; carte inconnue par sa mémoire ; RAM ou carte non lue : rien) ; aucune variable interdite par K4, aucun nombre de fils",
+                faux.Count == 0, faux.Count == 0 ? "" : string.Join(" | ", faux));
+            bool bornes = ConfigPc.Classer("NVIDIA GeForce RTX 5070", 11 * Gio, "DirectX", 31 * Gio).Carte12Go && !ConfigPc.Classer("NVIDIA GeForce RTX 5070", 11 * Gio - 1, "DirectX", 31 * Gio).Carte12Go
+                && ConfigPc.Classer("NVIDIA GeForce RTX 5070", 11 * Gio - 1, "DirectX", 31 * Gio).Niveau == ConfigPc.SousBasse && !ConfigPc.Classer("NVIDIA GeForce RTX 5080", 15 * Gio, "DirectX", 31 * Gio).Carte12Go
+                && ConfigPc.Classer("NVIDIA GeForce RTX 5080", 15 * Gio, "DirectX", 30 * Gio).Niveau == ConfigPc.Grosse && ConfigPc.Classer("NVIDIA GeForce RTX 5080", 15 * Gio, "DirectX", 30 * Gio - 1).Niveau == ConfigPc.Moyenne
+                && ConfigPc.Classer("NVIDIA GeForce RTX 5080", 16 * Gio, "DirectX", 20 * Gio).Pc16Go && !ConfigPc.Classer("NVIDIA GeForce RTX 5080", 16 * Gio, "DirectX", 20 * Gio + 1).Pc16Go;
+            Verif("les bornes en Gio : carte de 11 Gio « carte 12 Go », 15 Gio non ; RAM de 20 Gio « PC 16 Go », un octet de plus non ; 30 Gio de RAM pour la GROSSE", bornes);
+            Verif("l'indice d'une carte se lit dans son nom (RTX 5080 100, 5070 72, 4070 60, 5070 Ti 87 ; « Ti SUPER » avant « Ti » ; portable : inconnu)",
+                ConfigPc.IndiceDe("NVIDIA GeForce RTX 5080") == 100 && ConfigPc.IndiceDe("NVIDIA GeForce RTX 5070") == 72 && ConfigPc.IndiceDe("NVIDIA GeForce RTX 4070") == 60
+                && ConfigPc.IndiceDe("NVIDIA GeForce RTX 5070 Ti") == 87 && ConfigPc.IndiceDe("NVIDIA GeForce RTX 4070 Ti SUPER") == 81 && ConfigPc.IndiceDe("NVIDIA GeForce RTX 4070 Ti") == 74
+                && ConfigPc.IndiceDe("NVIDIA GeForce RTX 4060 Laptop GPU") == null && ConfigPc.IndiceDe("AMD Radeon RX 7900 XTX") == null && ConfigPc.IndiceDe("") == null);
+
+            // 2. Ce PC : la vraie carte par DXGI et la vraie RAM (rien n'est créé sur la carte). Il reste en GROSSE, sans rien.
+            Diagnostic dici = Diagnostiquer.Materiel();
+            ConfigPc ici = ConfigPc.De(dici);
+            Ecrire("  ce PC : " + ici.Materiel() + " ; " + ici.Phrase() + (dici.CarteDx != null ? " (DXGI : « " + dici.CarteDx.Nom + " », " + dici.CarteDx.Memoire + " octets, ordre « " + dici.CarteDx.Ordre + " »)" : " (DXGI non lu)"));
+            long registre = dici.Choisie != null ? dici.Choisie.MemoireDediee : 0;
+            Verif("ce PC : DXGI lit la carte du jeu (sa mémoire dédiée, au plus celle que dit Windows) ; config GROSSE, image 2K natif, aucune variable (rien ne change ici)",
+                dici.CarteDx != null && dici.CarteDx.Memoire > 0 && (registre == 0 || dici.CarteDx.Memoire <= registre + Gio) && ici.Niveau == ConfigPc.Grosse && ici.CleImage == "1440n" && ici.Variables.Count == 0
+                && ici.OrigineMemoire == "DirectX", ici.Materiel() + " ; Windows : " + registre + " octets");
+            Verif("sur le PC du banc, aucune variable n'est passée, quel que soit le paquet (même une config BASSE d'essai)", reel.PcDuBanc && Prereglages(reel, ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8))).All(l => l.Count == 0));
+
+            // 3. Les commandes : les préréglages passent à HNH build sur un autre PC ; jamais à « VODKA », ni après le retour.
+            string autre = Path.Combine(d, "config-171", "autre-pc");
+            PaquetVodka hb = Faux(autre, "vodka-publie", @"outil\vodka", true), vo = Faux(autre, "vodka-officiel", @"outil\vodka-officiel", true);
+            EtatVodka f = Etat(false, "", hb, vo);
+            Vodka.Choisir(f, "");
+            f.Config = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8));
+            string ah = LancementVodka.Partie(f, hb, ImageVodka.De("1440e"), "2560x1440", false).Arguments;
+            Verif("autre PC, HNH build, config BASSE (4070, 16 Go) : -Reglages porte « carte 12 Go » et « PC 16 Go », rien d'autre", ah.EndsWith(" -Reglages \"" + c12 + "," + p16 + "\"", StringComparison.Ordinal) && !ah.Contains("jouer.ps1"), ah);
+            string av = LancementVodka.Partie(f, vo, ImageVodka.De("1440e"), "2560x1440", false).Arguments;
+            Verif("autre PC, « VODKA » : aucun préréglage (tel que son auteur le publie)", !av.Contains("LARP_ALIAS_SHARE") && !av.Contains("LARP_ARENA_KEEP"), av);
+            f.PrereglagesCoupes = true;
+            string ar = LancementVodka.Partie(f, hb, ImageVodka.De("1440"), "2560x1440", false).Arguments;
+            Verif("« Revenir aux réglages d'origine » : HNH build sans aucun préréglage", !ar.Contains("LARP_ALIAS_SHARE") && !ar.Contains("LARP_ARENA_KEEP") && !ar.Contains("-Reglages"), ar);
+            f.PrereglagesCoupes = false;
+            f.Config = ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", go(31.8));
+            string ag = LancementVodka.Partie(f, hb, ImageVodka.De("1440n"), "2560x1440", false).Arguments;
+            Verif("autre PC en GROSSE : aucune variable", !ag.Contains("-Reglages"), ag);
+            EtatVodka bancEssai = Etat(false, Path.Combine(autre, "banc", "jouer.ps1"), Faux(autre, "vodka", @"references-copie\vodka-0.6.3", true), hb);
+            Vodka.Choisir(bancEssai, "");
+            bancEssai.Config = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8));
+            string ab = LancementVodka.Partie(bancEssai, bancEssai.De("vodka"), ImageVodka.De("1440e"), "2560x1440", true).Arguments;
+            string ap = LancementVodka.Partie(bancEssai, hb, ImageVodka.De("1440"), "2560x1440", false).Arguments;
+            Verif("PC du banc : le banc reçoit le 2K DLSS Qualité pour le 2K DLSS Équilibré, sans variable ; un paquet hors banc n'en reçoit pas non plus",
+                ab.EndsWith("-Paquet vodka -Image 1440 -Simuler", StringComparison.Ordinal) && !ab.Contains("-Reglages") && !ap.Contains("LARP_ALIAS_SHARE") && !ap.Contains("LARP_ARENA_KEEP"), ab + " | " + ap);
+
+            // 4. Chantier P4 : quand le paquet pose LARP_HNH_PLACEMENT = '1', les fils de hnh-pc.ini ne passent plus.
+            string pq = Path.Combine(d, "config-171", "placement");
+            Texte(Path.Combine(pq, InstallUnClic.ProfilPc.NomFichier), "console=series-x\r\nsubrender_workers=6\r\n");
+            var pp = new PaquetVodka { Cle = "vodka-publie", Nom = "essai", Dossier = pq };
+            EtatVodka fp = Etat(false, "", pp);
+            Vodka.Choisir(fp, "");
+            Func<string, string> avec = ligne => { Texte(Path.Combine(pq, "VODKA", "launch-banc.ps1"), "# essai : jamais lance\r\n" + ligne + "\r\n$env:LARP_SUBMIT_AHEAD = '1'\r\n"); return LancementVodka.Partie(fp, pp, ImageVodka.De("1440"), "2560x1440", false).Arguments; };
+            string sans = avec("# rien"), un = avec("$env:LARP_HNH_PLACEMENT = '1'"), journal = avec("$env:LARP_HNH_PLACEMENT = 'journal'"), commente = avec("# $env:LARP_HNH_PLACEMENT = '1'");
+            Verif("P4 : les fils de hnh-pc.ini passent tant que le paquet ne pose pas LARP_HNH_PLACEMENT = '1' ; avec lui, plus de LARP_SUBRENDER_WORKERS (« journal », une ligne en commentaire : rien ne change)",
+                sans.Contains("LARP_SUBRENDER_WORKERS=6") && !un.Contains("LARP_SUBRENDER_WORKERS") && journal.Contains("LARP_SUBRENDER_WORKERS=6") && commente.Contains("LARP_SUBRENDER_WORKERS=6"), un);
+
+            // 5. hnh-pc.ini : les lignes de la config (prereglage, image, mode_ram), le reste gardé ; jamais créé.
+            string pi = Path.Combine(d, "config-171", "profil");
+            Directory.CreateDirectory(pi);
+            var dg = new Diagnostic { Coeurs = 14, CoeursRapides = 6, RamUtilisable = go(15.8), RamInstallee = 16 * Gio, CarteDx = new Dxgi.Carte { Nom = "NVIDIA GeForce RTX 4070", Memoire = go(11.72), Ordre = "essai" } };
+            dg.Choisie = new CarteGraphique { Nom = "NVIDIA GeForce RTX 4070", Fabricant = "nvidia", Materielle = true, MemoireDediee = 12 * Gio };
+            string phrase = InstallUnClic.ProfilPc.Ecrire(pi, () => dg);
+            string fini = Path.Combine(pi, InstallUnClic.ProfilPc.NomFichier);
+            string txt = File.ReadAllText(fini, Encoding.ASCII), console;
+            Verif("hnh-pc.ini à l'installation : console et fils comme avant, puis prereglage=basse, image=1440e, mode_ram=16go, en ASCII ; la phrase dit la config",
+                txt.Contains("\r\nconsole=series-x\r\nsubrender_workers=6\r\n") && txt.EndsWith("prereglage=basse\r\nimage=1440e\r\nmode_ram=16go\r\n", StringComparison.Ordinal) && File.ReadAllBytes(fini).All(o => o < 128)
+                && InstallUnClic.ProfilPc.Lire(pi, out console) == "6" && console == "series-x" && phrase.Contains("config BASSE (2K DLSS Équilibré, préréglages « carte 12 Go » et « PC 16 Go »)"), txt.Replace("\r\n", " | ") + " ; " + phrase);
+            bool change = InstallUnClic.ProfilPc.NoterConfig(pi, ConfigPc.Classer("NVIDIA GeForce RTX 5070", go(11.94), "DirectX", go(31.8)));
+            string txt2 = File.ReadAllText(fini, Encoding.ASCII);
+            bool rien = !InstallUnClic.ProfilPc.NoterConfig(pi, ConfigPc.Classer("NVIDIA GeForce RTX 5070", go(11.94), "DirectX", go(31.8)));
+            string vide = Path.Combine(d, "config-171", "sans-profil");
+            Directory.CreateDirectory(vide);
+            bool jamaisCree = !InstallUnClic.ProfilPc.NoterConfig(vide, ici) && !File.Exists(Path.Combine(vide, InstallUnClic.ProfilPc.NomFichier));
+            Verif("au lancement : les lignes de la config remplacées une fois (moyenne, 1440, normal), sans doublon, le reste gardé ; rien de réécrit si rien ne change ; jamais créé (le PC principal n'en a pas)",
+                change && rien && jamaisCree && txt2.Contains("\r\nconsole=series-x\r\nsubrender_workers=6\r\n") && txt2.EndsWith("prereglage=moyenne\r\nimage=1440\r\nmode_ram=normal\r\n", StringComparison.Ordinal)
+                && Regex.Matches(txt2, "(?m)^prereglage=").Count == 1 && Regex.Matches(txt2, "(?m)^# prereglage, image, mode_ram").Count == 1 && txt2.Contains("# Materiel lu : "), txt2.Replace("\r\n", " | "));
+
+            // 6. L'image de la config, posée une fois ; le choix du joueur ensuite ; le retour.
+            string si = Path.Combine(d, "config-171", "image", "settings.ini");
+            ConfigPc basse = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8)), grosse = ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", go(31.8));
+            var rg = new ReglagesAppli();
+            var ini = new IniVodka(si);
+            string dit1 = ConfigPc.PoserImage(ini, basse, rg, false);
+            bool neuf = dit1 != null && new IniVodka(si).Image() == ImageVodka.De("1440e") && rg.ConfigImagePosee == "basse:1440e" && rg.ImageAvantConfig == "";
+            string deux = ConfigPc.PoserImage(new IniVodka(si), basse, rg, false);
+            var main = new IniVodka(si);
+            main.PoserImage(ImageVodka.De("1440"));
+            main.Ecrire();
+            string trois = ConfigPc.PoserImage(new IniVodka(si), basse, rg, false);
+            Verif("PC neuf : l'image de la config (2K DLSS Équilibré) au premier lancement, une seule fois ; l'image choisie ensuite reste", neuf && deux == null && trois == null && new IniVodka(si).Image() == ImageVodka.De("1440"), dit1 ?? "rien posé");
+            var rg2 = new ReglagesAppli();
+            string dit2 = ConfigPc.PoserImage(new IniVodka(si), basse, rg2, false);
+            bool avant = rg2.ImageAvantConfig == "2560x1440|dlss|quality" && new IniVodka(si).Image() == ImageVodka.De("1440e");
+            var retour = new IniVodka(si);
+            ConfigPc.RemettreLignes(retour, rg2.ImageAvantConfig);
+            retour.Ecrire();
+            Verif("PC qui joue déjà (2K DLSS Qualité) : la config BASSE pose son image une fois et note l'ancienne ; le retour la remet", dit2 != null && avant && new IniVodka(si).Image() == ImageVodka.De("1440"), rg2.ImageAvantConfig);
+            byte[] fige = File.ReadAllBytes(si);
+            var rg3 = new ReglagesAppli { ConfigAuto = false };
+            bool coupe = ConfigPc.PoserImage(new IniVodka(si), basse, rg3, false) == null && ConfigPc.PoserImage(new IniVodka(si), basse, new ReglagesAppli(), true) == null
+                && ConfigPc.PoserImage(new IniVodka(si), ConfigPc.Classer("NVIDIA GeForce RTX 4060", go(7.8), "DirectX", go(15.8)), new ReglagesAppli(), false) == null;
+            Verif("rien n'est posé après « réglages d'origine », sur le PC du banc, ni sous la BASSE (le joueur de ce PC choisit)", coupe && File.ReadAllBytes(si).SequenceEqual(fige));
+            var rg4 = new ReglagesAppli();
+            string dit4 = ConfigPc.PoserImage(new IniVodka(si), grosse, rg4, false);
+            Verif("un autre PC en GROSSE : le 2K natif (DLAA), une fois", dit4 != null && new IniVodka(si).Image() == ImageVodka.De("1440n") && rg4.ConfigImagePosee == "grosse:1440n", dit4 ?? "rien posé");
+            File.Delete(si);
+            Verif("settings.ini effacé après coup : l'image de la config de nouveau (la marque ne retient pas un fichier absent)", ConfigPc.PoserImage(new IniVodka(si), grosse, rg4, false) != null && new IniVodka(si).Image() == ImageVodka.De("1440n"));
+            var rg5 = ReglagesAppli.Charger();
+            rg5.ConfigAuto = false;
+            rg5.ConfigImagePosee = "basse:1440e";
+            rg5.ImageAvantConfig = "2560x1440|dlss|quality";
+            rg5.Enregistrer();
+            ReglagesAppli relu = ReglagesAppli.Charger();
+            Verif("reglages.json garde config_auto, config_image_posee et image_avant_config (par défaut : true, rien, rien)",
+                !relu.ConfigAuto && relu.ConfigImagePosee == "basse:1440e" && relu.ImageAvantConfig == "2560x1440|dlss|quality" && new ReglagesAppli().ConfigAuto);
+            relu.ConfigAuto = true; relu.ConfigImagePosee = ""; relu.ImageAvantConfig = "";
+            relu.Enregistrer();
+
+            // 7. Le conseil d'image : la config d'abord.
+            var dm = new Diagnostic { RamUtilisable = go(31.8), CarteDx = new Dxgi.Carte { Nom = "NVIDIA GeForce RTX 5070", Memoire = go(11.94) } };
+            var db = new Diagnostic { RamUtilisable = go(15.8), CarteDx = new Dxgi.Carte { Nom = "NVIDIA GeForce RTX 4070", Memoire = go(11.72) } };
+            string cm = ImageVodka.Conseil(dm), cb = ImageVodka.Conseil(db);
+            Verif("le conseil d'image dit la config : MOYENNE, 2K DLSS Qualité ; BASSE, 2K DLSS Équilibré", cm.Contains("config MOYENNE") && cm.Contains(") : 2K DLSS Qualité.") && cb.Contains("config BASSE") && cb.Contains(") : 2K DLSS Équilibré.")
+                && cb.EndsWith("C'est ton choix à chaque partie.", StringComparison.Ordinal), cm + " | " + cb);
+
+            // 8. Les versions montrées : lues dans le paquet, jamais écrites en dur (la consigne du 14 déc.).
+            Regex version = new Regex(@"\d+\.\d+\.\d+");
+            var pv = new PaquetVodka { Cle = "vodka-publie", Dossier = autre, VersionVodka = "0.7.1", Commit = "81e185e282c0398c21c11f70f381620b6322dc3d", Compile = "2026-12-14 13:36" };
+            var po = new PaquetVodka { Cle = "vodka-officiel", Dossier = autre, VersionVodka = "0.7.1" };
+            var pt = new PaquetVodka { Cle = "vodka", Dossier = autre, VersionVodka = "0.7.1", Commit = "ae06276d66d493d881e325fa1d0571cbbf7fb466", Reference = true };
+            var p0 = new PaquetVodka { Cle = "vodka-officiel", Dossier = autre, VersionVodka = "" };
+            var p63 = new PaquetVodka { Cle = "vodka", Dossier = autre, VersionVodka = "0.6.3", Reference = true };
+            string lh = Builds.LigneDe(pv), lo = Builds.LigneDe(po), lt = Builds.LigneDe(pt), l0 = Builds.LigneDe(p0), l63 = Builds.LigneDe(p63);
+            Verif("« Version du jeu » : la version de VODKA lue dans chaque paquet (« Notre build basé sur VODKA 0.7.1 », commit et date ; « VODKA 0.7.1 officiel » ; tel quel compilé : son commit ; sans version lue : aucune)",
+                lh == "Notre build basé sur VODKA 0.7.1. C'est celui choisi par défaut. Commit 81e185e2, compilé le 14 déc. 2026 à 13h36." && lo == "VODKA 0.7.1 officiel, tel que son auteur le publie."
+                && lt == "VODKA 0.7.1 (skuza), compilé tel quel depuis son code (commit ae06276d)." && l0 == "VODKA officiel, tel que son auteur le publie." && l63 == "VODKA 0.6.3 officiel, tel que son auteur le publie.",
+                lh + " | " + lo + " | " + lt + " | " + l0 + " | " + l63);
+            Verif("aucune version écrite en dur dans les lignes des trois builds, ni dans les touches de la 0.7.1",
+                Builds.Tous.All(b => !version.IsMatch(b.Ligne) && !b.Ligne.Contains("HNH-20")) && TouchesVodka.Catalogue.All(a => !a.Any(s => s != null && Regex.IsMatch(s, @"VODKA \d"))),
+                string.Join(" | ", Builds.Tous.Select(b => b.Ligne)));
+            var mauvaises = new List<string>();
+            foreach (PaquetVodka p in reel.Paquets)
+            {
+                string l = Builds.LigneDe(p);
+                foreach (Match m in version.Matches(l)) if (m.Value != p.VersionVodka) mauvaises.Add(p.Cle + " : « " + l + " » (lue : « " + p.VersionVodka + " »)");
+                Ecrire("  « Version du jeu », " + p.Cle + " : " + l);
+            }
+            Verif("les paquets réels : chaque version montrée est celle lue dans le paquet", mauvaises.Count == 0, string.Join(" | ", mauvaises));
+
+            // 9. BUILD.txt : le commit et la date, où qu'ils soient après la première ligne.
+            string b1 = Path.Combine(d, "config-171", "build-3-lignes"), b2 = Path.Combine(d, "config-171", "build-1-ligne");
+            Texte(Path.Combine(b1, "BUILD.txt"), "HNH build sur VODKA 0.7.1 (skuza, GPL-3.0-or-later) : fusion de vodka (ae06276, 0.7.1 tel quel)\r\nbranche hnh-vodka-071 ; commit 81e185e282c0398c21c11f70f381620b6322dc3d\r\nidentifiant x ; compile le 2026-12-14 13:36 en 6.8 min\r\n");
+            Texte(Path.Combine(b2, "BUILD.txt"), "HNH build sur VODKA 0.7.1 (skuza, GPL-3.0-or-later)\r\ncommit 81e185e2 (81e185e282c0398c21c11f70f381620b6322dc3d) ; identifiant y ; compile le 2026-12-14 13:36\r\n");
+            PaquetVodka q1 = Vodka.Lire("vodka-publie", b1, Vodka.NomPublie), q2 = Vodka.Lire("vodka-publie", b2, Vodka.NomPublie);
+            Verif("BUILD.txt : commit en ligne 2 et date en ligne 3 (le build installé ici), ou les deux en ligne 2 (une publication)",
+                q1.Commit == "81e185e282c0398c21c11f70f381620b6322dc3d" && q1.Compile == "2026-12-14 13:36" && q2.Commit == "81e185e2" && q2.Compile == "2026-12-14 13:36" && q1.Version.Contains("compilé le 14 déc. 2026 à 13h36"),
+                q1.Commit + " / " + q1.Compile + " ; " + q2.Commit + " / " + q2.Compile);
+
+            // 10. Une copie restée ailleurs : le launcher installé, s'il est plus récent (décidé seulement : rien n'est lancé).
+            string inst = Path.Combine(d, "config-171", "installation"), bureau = Path.Combine(d, "config-171", "bureau", Appli.NomExe);
+            Directory.CreateDirectory(inst);
+            string cible = Path.Combine(inst, Appli.NomExe);
+            File.Copy(Chemins.Exe, cible, true);   // (un vrai programme, celui-ci, jamais lancé : jamais d'exe factice)
+            Func<string, Func<string, string>> versionDe = ver => chemin => Chemins.Memes(chemin, cible) ? ver : "";
+            bool redirige = CopieLauncher.PlusRecent(bureau, "1.7.1", inst, versionDe("1.7.2")) == cible && CopieLauncher.PlusRecent(bureau, "1.7.1", inst, versionDe("1.10.0")) == cible;
+            bool reste = CopieLauncher.PlusRecent(bureau, "1.7.1", inst, versionDe("1.7.1")) == null && CopieLauncher.PlusRecent(bureau, "1.7.1", inst, versionDe("1.6.2")) == null && CopieLauncher.PlusRecent(bureau, "1.7.1", inst, versionDe("")) == null
+                && CopieLauncher.PlusRecent(cible, "1.7.1", inst, versionDe("9.9.9")) == null && CopieLauncher.PlusRecent(bureau, "1.7.1", "", versionDe("9.9.9")) == null
+                && CopieLauncher.PlusRecent(bureau, "1.7.1", Path.Combine(d, "config-171", "sans-launcher"), versionDe("9.9.9")) == null;
+            Verif("une copie du launcher (le Bureau) lance celui de l'installation s'il est plus récent (1.7.2, 1.10.0) ; sinon elle reste (même version, plus ancien, illisible, elle-même, pas d'installation)", redirige && reste);
+        }
+
+        static IEnumerable<List<string>> Prereglages(EtatVodka e, ConfigPc c)
+        {
+            ConfigPc avant = e.Config;
+            bool coupes = e.PrereglagesCoupes;
+            try
+            {
+                e.Config = c;
+                e.PrereglagesCoupes = false;
+                return e.Paquets.Select(p => e.Prereglages(p)).ToList();
+            }
+            finally { e.Config = avant; e.PrereglagesCoupes = coupes; }
         }
 
         // ---------- Fichiers propres à chaque PC, réglage de la base ----------

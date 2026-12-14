@@ -1380,6 +1380,9 @@ function Etape-Reel {
 function Etape-Copie {
     Titre 'La copie du jeu par le reseau, en boucle locale (essai-160.exe --essai-copie-reseau)'
     if ((Lire (Join-Path $ici 'src\Partage.cs')) -notmatch 'class ServeurPartage') { Note '  decision I : plus de partage dans cet arbre (src\Partage.cs sans ServeurPartage) : etape sans objet'; return }
+    # (1.7.0) Depuis la 1.5.3 le partage est coupe (EntrePc.Permis faux, Partage.cs : "le partage n'existe plus dans ce
+    # launcher") : l'essai s'arreterait apres avoir fabrique 9,6 Go de donnees sur D:. Sans objet, comme apres la decision I.
+    if ((Lire (Join-Path $ici 'src\Partage.cs')) -match 'le partage n.existe plus dans ce launcher') { Note '  1.5.3 : le partage est coupe dans ce launcher : etape sans objet (rien n''est fabrique sur D:)'; return }
     if (-not (Test-Path -LiteralPath 'D:\')) { Note '  pas de disque D: : etape non faite (regle 29 : jamais les gros fichiers d''essai sur C:)'; return }
     $e160 = Build-Essai160 $ici $sortie
     if (-not $e160) { Verif 'programme d''essai essai-160.exe compile' $false; return }

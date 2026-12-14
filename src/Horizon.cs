@@ -46,6 +46,10 @@ namespace Hnh
             // (1.6.2, correctif) Avant d'afficher un paquet : game-dir.txt qui manque est écrit si le jeu est là.
             Vodka.ReparerDossiersJeu(e.Racine);
             e.Vodka = Vodka.Lire(e.Racine, e.Reglages.BaseJeu);
+            // (1.7.1) La config de ce PC, d'après le diagnostic (la carte par DXGI, la RAM) ; « Revenir aux réglages d'origine »
+            // coupe ses préréglages.
+            if (e.Diag != null) e.Vodka.Config = ConfigPc.De(e.Diag);
+            e.Vodka.PrereglagesCoupes = e.Reglages != null && !e.Reglages.ConfigAuto;
         }
 
         // Le journal va dans journal\launcher de l'installation ; sans installation (ou pendant

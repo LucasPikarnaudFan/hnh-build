@@ -35,10 +35,11 @@ namespace Hnh
             {
                 BuildDuJeu bj = Vodka.BuildDe(p);
                 bool deux = ev.Paquets.Count(x => Vodka.BuildDe(x) == bj) > 1;
-                choix.Add(new[] { p.Cle, bj.Nom + (deux ? " (" + p.Nom + ")" : ""), p.Pret ? bj.Ligne + (p.Commit.Length > 0 ? " " + p.Version + "." : "") : "incomplet : il manque " + string.Join(", ", p.Manques) });
+                // (1.7.1) La version de VODKA lue dans ce paquet (Builds.LigneDe), jamais écrite en dur.
+                choix.Add(new[] { p.Cle, bj.Nom + (deux ? " (" + p.Nom + ")" : ""), p.Pret ? Builds.LigneDe(p) : "incomplet : il manque " + string.Join(", ", p.Manques) });
             }
             if (ev.Secours)
-                choix.Add(new[] { Vodka.Secours, Builds.Avant.Nom, Builds.Avant.Ligne + " (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ", outil\\victory.exe)" });
+                choix.Add(new[] { Vodka.Secours, Builds.Avant.Nom, Builds.Avant.Ligne.TrimEnd('.') + " (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours + ", " : "") + "outil\\victory.exe)." });
             var carte = Ui.Carte(Ui.Section("Version du jeu"));
             var c = (StackPanel)carte.Child;
             if (ev.Repli.Length > 0) c.Children.Add(Ui.Puce("Alerte", ev.Repli));
@@ -69,7 +70,7 @@ namespace Hnh
                 string commun = ev.Commun != null ? "« " + ev.Commun.Nom + " »" : "la première version";
                 l.Add("Une seule partie, un seul jeu de touches et de réglages pour toutes les versions VODKA : ceux de " + commun + ", que les pages du launcher changent quelle que soit la version choisie ici.");
             }
-            if (ev.Secours) l.Add("Le secours est l'ancienne version (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours : "HNH-2026.12.05.2") + ") : elle reste installée avec ses propres réglages, et ce choix y ramène d'un clic.");
+            if (ev.Secours) l.Add("Le secours est l'ancienne version" + (ev.VersionSecours.Length > 0 ? " (" + ev.VersionSecours + ")" : "") + " : elle reste installée avec ses propres réglages, et ce choix y ramène d'un clic.");
             return string.Join(" ", l);
         }
 
@@ -79,7 +80,7 @@ namespace Hnh
             E.Reglages.Enregistrer();
             Vodka.Choisir(E.Vodka, cle);
             Journal.Info("Base du jeu choisie : " + cle);
-            Dire(E.Vodka.ModeVodka ? "Le jeu se lancera avec « " + E.Vodka.Actif.Nom + " »." : "Le jeu se lancera avec le secours, l'ancienne base (" + (E.Vodka.VersionSecours.Length > 0 ? E.Vodka.VersionSecours : "HNH-2026.12.05.2") + ").", "Bon");
+            Dire(E.Vodka.ModeVodka ? "Le jeu se lancera avec « " + E.Vodka.Actif.Nom + " »." : "Le jeu se lancera avec le secours, l'ancienne base" + (E.Vodka.VersionSecours.Length > 0 ? " (" + E.Vodka.VersionSecours + ")" : "") + ".", "Bon");
             Rafraichir();
             return Task.FromResult(0);
         }
@@ -148,6 +149,8 @@ namespace Hnh
             if (!p.Pret) pl.Children.Add(Ui.Puce("Mauvais", "« " + p.Nom + " » n'est pas complet : il manque " + string.Join(", ", p.Manques) + "."));
             else pl.Children.Add(Ui.Puce("Bon", p.Version + ". Le jeu : " + p.DossierJeu + "."));
             pl.Children.Add(PuceProfil(p));
+            FrameworkElement puceConfig = PuceConfigLancement(p);
+            if (puceConfig != null) pl.Children.Add(puceConfig);
             if (tourne) pl.Children.Add(Ui.Puce("Alerte", "Le jeu tourne déjà (vodka.exe)."));
             List<string> copies = SauvegardesVodka.Copies(E.Racine, pc);
             bool partie = Directory.Exists(pc.Sauvegardes) && Directory.EnumerateFiles(pc.Sauvegardes, "*", SearchOption.AllDirectories).Any();
@@ -205,7 +208,7 @@ namespace Hnh
             catch (Exception x) { l.Add("Commande de « Continuer ma partie » : impossible (" + x.Message + ")"); }
             string console = p.Console(), consolePc;
             string filsPc = InstallUnClic.ProfilPc.Lire(p.Dossier, out consolePc);
-            l.Add("Lanceur : " + p.Lanceur + " ; console donnée au jeu : " + (console.Length > 0 ? console : "inconnue") + (filsPc != null || consolePc != null ? " ; " + InstallUnClic.ProfilPc.NomFichier + " : console " + (consolePc ?? "absente") + ", " + (filsPc ?? "?") + " fils de rendu (les fils passent par -Reglages ; la console attend une launch-banc.ps1 qui lit ce fichier)" : ""));
+            l.Add("Lanceur : " + p.Lanceur + " ; console donnée au jeu : " + (console.Length > 0 ? console : "inconnue") + (filsPc != null || consolePc != null ? " ; " + InstallUnClic.ProfilPc.NomFichier + " : console " + (consolePc ?? "absente") + ", " + (filsPc ?? "?") + " fils de rendu (" + (p.PlacementHnh() ? "pas passés : ce paquet pose LARP_HNH_PLACEMENT = '1', le jeu compte ses fils d'après le processeur" : "les fils passent par -Reglages") + " ; la console attend une launch-banc.ps1 qui lit ce fichier)" : ""));
             l.Add("Partie : " + pc.Sauvegardes + " ; options du jeu : " + pc.Options + " ; copies protégées : " + SauvegardesVodka.Racine(E.Racine, pc));
             l.Add("Réglages : " + pc.Reglages + " (lignes resolution, upscaler et upscaler_mode) ; touches : " + pc.Touches);
             string dernier = Path.GetFileName(p.Manifeste);
@@ -214,6 +217,7 @@ namespace Hnh
                     + (dernier.StartsWith(Vodka.PrefixeManifesteV2, StringComparison.Ordinal) ? " (le plus récent : " + dernier + ")" : " (aucun encore : le premier se fait à la première partie)")
                 : p.Manifeste + " (un seul : celui de la dernière taille d'image lancée)"));
             if (E.Vodka.BancJouer.Length > 0) l.Add("Banc : " + E.Vodka.BancJouer);
+            l.Add(LigneTechniqueConfig());
             return CarteTechnique(l);
         }
 
@@ -256,17 +260,24 @@ namespace Hnh
         {
             var ini = new IniVodka(p.Reglages);
             ImageVodka im = ini.Image();
+            // (1.7.1) Sur le PC du banc, les quatre images que connaît le banc ; ailleurs, les cinq (avec le 2K DLSS Équilibré),
+            // et celle de la config de ce PC est marquée.
+            ImageVodka[] offertes = ReglagesDuBanc ? ImageVodka.DuBanc : ImageVodka.Toutes;
+            ConfigPc cfg = ConfigIci();
+            ImageVodka conseillee = cfg != null && !E.Vodka.PcDuBanc ? cfg.Image : null;
             var carte = Ui.Carte(Ui.Section("Image"));
             var c = (StackPanel)carte.Child;
             if (ini.Erreur.Length > 0) c.Children.Add(Ui.Puce("Mauvais", "Le fichier des réglages du jeu n'a pas pu être lu : " + ini.Erreur));
-            if (!ini.Existe) c.Children.Add(Ui.Puce("Doux", "Pas encore de réglages du jeu sur ce PC : ils seront faits au premier choix, ou au premier lancement, avec ceux de départ (2K DLSS Qualité, génération d'images coupée, textures complètes)."));
-            else if (im == null) c.Children.Add(Ui.Puce("Alerte", "En service : " + NomImageVodka(ini) + " (pas une des quatre images)" + (ReglagesDuBanc ? " ; au lancement, le banc mettra le 2K DLSS Qualité." : ".")));
+            if (!ini.Existe) c.Children.Add(Ui.Puce("Doux", "Pas encore de réglages du jeu sur ce PC : ils seront faits au premier choix, ou au premier lancement, avec ceux de départ (" + ImageDeDepart().Nom + ", génération d'images coupée, textures complètes)."));
+            else if (im == null || !offertes.Contains(im)) c.Children.Add(Ui.Puce("Alerte", "En service : " + NomImageVodka(ini) + " (pas une des images proposées ici)" + (ReglagesDuBanc ? " ; au lancement, le banc mettra le 2K DLSS Qualité." : ".")));
             if (tourne) c.Children.Add(Ui.Puce("Alerte", "Le jeu tourne : l'image se change jeu fermé (la taille ne compte qu'au lancement)."));
-            var choix = ImageVodka.Toutes.Select(i => new[] { i.Cle, i.Nom, i.Taille.Replace("x", " × ") + ", scène calculée " + i.Scene }).ToArray();
-            c.Children.Add(Choix("Taille de l'image et DLSS", "imagevodka", im != null ? im.Cle : "", 2, actif, v => ChoisirImageVodka(v), choix));
+            var choix = offertes.Select(i => new[] { i.Cle, i.Nom, i.Taille.Replace("x", " × ") + ", scène calculée " + i.Scene + (i == conseillee ? " ; conseillée pour ce PC" : "") }).ToArray();
+            c.Children.Add(Choix("Taille de l'image et DLSS", "imagevodka", im != null && offertes.Contains(im) ? im.Cle : "", 2, actif, v => ChoisirImageVodka(v), choix));
             if (im != null) c.Children.Add(Ui.Note(im.Phrase));
             // (Revue 55, point 2.6 : le conseil vient du diagnostic de CE PC, plus d'une phrase figée.)
-            c.Children.Add(Ui.Note("Effet sur les FPS (estimation, d'après la taille de la scène calculée) : 2K DLSS Qualité calcule la plus petite scène (1707 × 960) ; 1080p DLAA et 4K DLSS Performance calculent 1920 × 1080, et la 4K ajoute l'agrandissement et l'affichage en 3840 × 2160 ; 2K natif calcule toute l'image (2560 × 1440), la plus lourde des quatre."));
+            c.Children.Add(Ui.Note(ReglagesDuBanc
+                ? "Effet sur les FPS (estimation, d'après la taille de la scène calculée) : 2K DLSS Qualité calcule la plus petite scène (1707 × 960) ; 1080p DLAA et 4K DLSS Performance calculent 1920 × 1080, et la 4K ajoute l'agrandissement et l'affichage en 3840 × 2160 ; 2K natif calcule toute l'image (2560 × 1440), la plus lourde des quatre."
+                : "Effet sur les FPS (estimation, d'après la taille de la scène calculée) : 2K DLSS Équilibré calcule la plus petite scène (1485 × 835), puis 2K DLSS Qualité (1707 × 960) ; 1080p DLAA et 4K DLSS Performance calculent 1920 × 1080, et la 4K ajoute l'agrandissement et l'affichage en 3840 × 2160 ; 2K natif calcule toute l'image (2560 × 1440), la plus lourde."));
             c.Children.Add(Ui.Puce("Doux", ImageVodka.Conseil(E.Diag)));
             c.Children.Add(Ui.Note("Le choix compte au prochain lancement ; le menu F10 du jeu lit et écrit les mêmes réglages." + (ReglagesDuBanc ? " Au lancement, le banc reçoit cette image et l'écrit lui-même." : "")));
             return carte;
@@ -283,6 +294,9 @@ namespace Hnh
                 var ini = new IniVodka(p.Reglages);
                 if (ini.Erreur.Length > 0) throw new IOException(ini.Erreur);
                 if (ini.PoserImage(i) || !ini.Existe) ini.Ecrire();
+                // (1.7.1) Le choix du joueur passe avant l'image de la config : elle ne sera plus posée par-dessus.
+                ConfigPc cfg = ConfigIci();
+                if (!E.Vodka.PcDuBanc && cfg != null && cfg.Image != null && E.Reglages.ConfigImagePosee != cfg.Marque) { E.Reglages.ConfigImagePosee = cfg.Marque; E.Reglages.Enregistrer(); }
                 Journal.Info("Image VODKA : " + i.Nom + " (" + i.Taille + ", " + i.Mode + ") dans " + p.Reglages);
                 Dire("Image : " + i.Nom + ". Elle compte au prochain lancement.", "Bon");
             }
@@ -299,6 +313,7 @@ namespace Hnh
             var page = Ui.Pile(Ui.Titre("Réglages du jeu"));
             bool tourne = LancementVodka.VodkaTourne();
             page.Children.Add(Ui.Carte(Ui.Puce("Doux", PhraseReglages(p))));
+            page.Children.Add(CarteConfigPc(!E.Occupe && !tourne, tourne));
             page.Children.Add(CarteImageVodka(p, !E.Occupe && !tourne, tourne));
             page.Children.Add(CarteFluiditeVodka(p, !E.Occupe && !tourne && !ReglagesDuBanc, tourne));
             page.Children.Add(CarteSourisVodka(p));
@@ -306,6 +321,7 @@ namespace Hnh
             page.Children.Add(CarteMenuEnJeu());
             var t = new List<string> { "Réglages du jeu : " + p.Reglages + " (l'image : lignes resolution, upscaler et upscaler_mode)", "Touches et souris : " + p.Touches };
             if (ReglagesDuBanc) t.Add("Au lancement, le banc reçoit l'image (-Image) et remet ses réglages de départ (depart\\settings-vodka.ini) ; les touches ne sont pas remises.");
+            t.Add(LigneTechniqueConfig());
             page.Children.Add(CarteTechnique(t));
             return page;
         }
@@ -319,6 +335,165 @@ namespace Hnh
                 ? "Ce que tu changes ici, le menu F10 du jeu le montre. Dans le menu F10, les touches changées restent ; les réglages de l'image ne valent que pour la partie en cours : le banc remet les siens à chaque partie, avec l'image choisie au lancement."
                 : "Ce que tu changes ici, le menu F10 du jeu le montre, et l'inverse.";
             return tete + f10 + " Chaque PC garde ses propres réglages.";
+        }
+
+        // ---------- (1.7.1) Ce PC : sa config, ses préréglages, le retour aux réglages d'origine ----------
+
+        // La config de ce PC (ConfigPc ; null : pas encore lue).
+        ConfigPc ConfigIci()
+        {
+            if (E.Vodka == null) return null;
+            if (E.Vodka.Config == null && E.Diag != null) E.Vodka.Config = ConfigPc.De(E.Diag);
+            return E.Vodka.Config;
+        }
+
+        // Au lancement : la config lue au démarrage, sinon maintenant (la carte par DXGI et la RAM seulement).
+        ConfigPc ConfigPourLancer()
+        {
+            if (E.Vodka == null) return null;
+            if (E.Vodka.Config == null)
+            {
+                try { E.Vodka.Config = ConfigPc.De(E.Diag ?? Diagnostiquer.Materiel()); }
+                catch (Exception x) { Journal.Erreur("Config de ce PC non lue", x); }
+            }
+            E.Vodka.PrereglagesCoupes = !E.Reglages.ConfigAuto;
+            return E.Vodka.Config;
+        }
+
+        // L'image du settings.ini que fait le premier lancement sans banc : celle de la config de ce PC, sinon celle de départ.
+        ImageVodka ImageDeDepart()
+        {
+            ConfigPc c = ConfigIci();
+            return E.Vodka != null && !E.Vodka.PcDuBanc && E.Reglages.ConfigAuto && c != null && c.Image != null ? c.Image : ImageVodka.De(ImageVodka.ParDefaut);
+        }
+
+        static string CleDeMarque(string marque)
+        {
+            int i = (marque ?? "").IndexOf(':');
+            return i >= 0 ? marque.Substring(i + 1) : "";
+        }
+
+        FrameworkElement CarteConfigPc(bool actif, bool tourne)
+        {
+            ConfigPc cfg = ConfigIci();
+            var carte = Ui.Carte(Ui.Section("Ce PC"));
+            var c = (StackPanel)carte.Child;
+            if (cfg == null) { c.Children.Add(Ui.Puce("Doux", "Le matériel de ce PC n'est pas encore lu : sa config s'affiche à la fin du tour d'horizon.")); return carte; }
+            c.Children.Add(Ui.Puce(cfg.Connue ? "Bon" : "Alerte", "Config de ce PC : " + cfg.Phrase()));
+            c.Children.Add(Ui.Note("Matériel lu : " + cfg.Materiel() + (cfg.Processeur.Length > 0 ? " ; processeur " + cfg.Processeur + " (montré, pas compté)" : "") + "."));
+            if (E.Vodka.PcDuBanc)
+            {
+                c.Children.Add(Ui.Puce("Doux", "Sur ce PC, celui du banc, rien de la config n'est appliqué : chaque partie garde les réglages du banc (profil verrouillé), pour que chaque mesure se compare à la précédente. L'image se choisit plus bas."));
+                return carte;
+            }
+            bool coupes = !E.Reglages.ConfigAuto;
+            List<string> noms = cfg.NomsPrereglages();
+            if (coupes)
+                c.Children.Add(Ui.Puce("Alerte", "Réglages d'origine : HNH build se lance sans les préréglages de ce PC" + (cfg.Image != null ? ", et le launcher ne pose plus l'image de la config" : "") + "."));
+            else if (noms.Count > 0)
+            {
+                var quoi = new List<string>();
+                if (cfg.Carte12Go) quoi.Add("« carte 12 Go » : plus de place libre dans la mémoire de la carte, comme VODKA le fait lui-même sur les plus petites cartes");
+                if (cfg.Pc16Go) quoi.Add("« PC 16 Go » : un peu plus de RAM libre pendant la partie");
+                c.Children.Add(Ui.Puce("Bon", "Préréglages passés à HNH build : " + string.Join(" ; ", quoi) + "."));
+            }
+            else c.Children.Add(Ui.Puce("Doux", cfg.Connue ? "Aucun préréglage : ce PC n'en a pas besoin." : "Aucun préréglage : la config de ce PC n'est pas connue."));
+            if (cfg.Image != null && !coupes)
+                c.Children.Add(Ui.Note("L'image de la config (" + cfg.Image.Nom + ") est posée une seule fois par le launcher ; ensuite, l'image reste ton choix, à chaque partie. « VODKA » se lance toujours tel que son auteur le publie, sans préréglage."));
+            if (coupes)
+                c.Children.Add(Ui.RangeeCentree(Ui.Bouton("Remettre les réglages conseillés", () => Agir(() => RemettreReglagesConseilles()), null, actif)));
+            else if (noms.Count > 0 || cfg.Image != null)
+                c.Children.Add(Ui.RangeeCentree(Ui.Bouton("Revenir aux réglages d'origine", () => Agir(() => RevenirReglagesOrigine()), null, actif)));
+            if (tourne) c.Children.Add(Ui.Puce("Alerte", "Le jeu tourne : ces réglages se changent jeu fermé."));
+            return carte;
+        }
+
+        // Une ligne dans la carte « Lancer » des autres PC (rien sur le PC du banc).
+        FrameworkElement PuceConfigLancement(PaquetVodka p)
+        {
+            ConfigPc cfg = ConfigIci();
+            if (cfg == null || E.Vodka.PcDuBanc) return null;
+            List<string> pre = E.Vodka.Prereglages(p);
+            string t = "Config de ce PC : " + cfg.NomNiveau + (cfg.Image != null ? " (" + cfg.Image.Nom + ")" : "");
+            if (pre.Count > 0) t += " ; préréglages passés au jeu : " + string.Join(" et ", cfg.NomsPrereglages());
+            else if (!E.Reglages.ConfigAuto) t += " ; réglages d'origine, sans préréglage";
+            else if (Vodka.BuildDe(p) == Builds.Vodka && cfg.Variables.Count > 0) t += " ; « VODKA » se lance sans préréglage, tel que son auteur le publie";
+            return Ui.Puce("Doux", t + ". Le détail est dans « Réglages du jeu ».");
+        }
+
+        string LigneTechniqueConfig()
+        {
+            ConfigPc cfg = ConfigIci();
+            if (cfg == null) return "Config de ce PC : pas encore lue (ConfigPc : DXGI et GlobalMemoryStatusEx).";
+            string t = "Config de ce PC (ConfigPc ; configs.md paragraphe 4, K4.md paragraphes 2 et 3) : " + cfg.Niveau + ", image " + (cfg.CleImage.Length > 0 ? cfg.CleImage : "aucune") + ", mode_ram " + cfg.ModeRam
+                + " ; carte « " + cfg.Carte + " », " + cfg.MemoireCarte.ToString(CultureInfo.InvariantCulture) + " octets (" + (cfg.OrigineMemoire.Length > 0 ? cfg.OrigineMemoire : "inconnue") + "), indice " + (cfg.Indice.HasValue ? cfg.Indice.Value.ToString(CultureInfo.InvariantCulture) : "inconnu")
+                + " ; RAM " + cfg.Ram.ToString(CultureInfo.InvariantCulture) + " octets (ullTotalPhys) ; variables : " + (cfg.Variables.Count > 0 ? string.Join(", ", cfg.Variables) : "aucune");
+            if (E.Vodka.PcDuBanc) return t + " ; PC du banc : rien n'est appliqué ni écrit (pas de " + InstallUnClic.ProfilPc.NomFichier + ")";
+            return t + " ; passées à HNH build : " + (E.Reglages.ConfigAuto ? "oui" : "non (réglages d'origine)") + " ; image de la config posée : " + (E.Reglages.ConfigImagePosee.Length > 0 ? E.Reglages.ConfigImagePosee : "pas encore");
+        }
+
+        // « Revenir aux réglages d'origine » : plus de préréglage passé au jeu, et l'image d'avant remise si le launcher avait
+        // posé celle de la config et qu'elle n'a pas changé depuis (sinon, l'image choisie depuis reste).
+        Task RevenirReglagesOrigine()
+        {
+            if (E.Vodka == null || E.Vodka.PcDuBanc) return Task.FromResult(0);
+            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : ces réglages se changent jeu fermé.", "Alerte"); return Task.FromResult(0); }
+            var dit = new List<string> { "HNH build se lance sans les préréglages de ce PC" };
+            try
+            {
+                ImageVodka posee = ImageVodka.De(CleDeMarque(E.Reglages.ConfigImagePosee));
+                PaquetVodka pc = PaquetCommun;
+                if (posee != null && pc != null)
+                {
+                    var ini = new IniVodka(pc.Reglages);
+                    if (ini.Erreur.Length > 0) throw new IOException(ini.Erreur);
+                    if (ini.Existe && ini.Image() == posee)
+                    {
+                        ConfigPc.RemettreLignes(ini, E.Reglages.ImageAvantConfig);
+                        ini.Ecrire();
+                        dit.Add("image remise comme avant : " + NomImageVodka(ini));
+                    }
+                    else if (ini.Existe) dit.Add("l'image reste celle que tu as choisie : " + NomImageVodka(ini));
+                }
+            }
+            catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { Journal.Erreur("Image d'avant non remise", x); dit.Add("l'image d'avant n'a pas pu être remise (" + x.Message + ")"); }
+            E.Reglages.ConfigAuto = false;
+            E.Reglages.ImageAvantConfig = "";
+            E.Reglages.Enregistrer();
+            E.Vodka.PrereglagesCoupes = true;
+            Journal.Info("Config de ce PC : réglages d'origine (" + string.Join(" ; ", dit) + ").");
+            Dire("Réglages d'origine : " + string.Join(" ; ", dit) + ".", "Bon");
+            Rafraichir();
+            return Task.FromResult(0);
+        }
+
+        // « Remettre les réglages conseillés » : les préréglages de nouveau, et l'image de la config posée maintenant.
+        Task RemettreReglagesConseilles()
+        {
+            if (E.Vodka == null || E.Vodka.PcDuBanc) return Task.FromResult(0);
+            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : ces réglages se changent jeu fermé.", "Alerte"); return Task.FromResult(0); }
+            ConfigPc cfg = ConfigPourLancer();
+            E.Reglages.ConfigAuto = true;
+            E.Vodka.PrereglagesCoupes = false;
+            var dit = new List<string>();
+            if (cfg != null && cfg.NomsPrereglages().Count > 0) dit.Add("préréglages " + string.Join(" et ", cfg.NomsPrereglages()) + " passés à HNH build");
+            try
+            {
+                PaquetVodka pc = PaquetCommun;
+                if (cfg != null && cfg.Image != null && pc != null)
+                {
+                    var ini = new IniVodka(pc.Reglages);
+                    if (ini.Erreur.Length > 0) throw new IOException(ini.Erreur);
+                    E.Reglages.ConfigImagePosee = "";
+                    dit.Add(ConfigPc.PoserImage(ini, cfg, E.Reglages, false) != null ? "image " + cfg.Image.Nom : "l'image était déjà " + cfg.Image.Nom);
+                }
+            }
+            catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { Journal.Erreur("Image de la config non posée", x); dit.Add("l'image n'a pas pu être posée (" + x.Message + ")"); }
+            E.Reglages.Enregistrer();
+            Journal.Info("Config de ce PC : réglages conseillés (" + string.Join(" ; ", dit) + ").");
+            Dire("Réglages conseillés pour ce PC" + (cfg != null ? " (" + cfg.NomNiveau + ")" : "") + " : " + (dit.Count > 0 ? string.Join(" ; ", dit) : "rien à changer") + ".", "Bon");
+            Rafraichir();
+            return Task.FromResult(0);
         }
 
         FrameworkElement CarteFluiditeVodka(PaquetVodka p, bool actif, bool tourne)
@@ -587,12 +762,36 @@ namespace Hnh
             bool mesuree = E.Vodka.PartieMesuree(p);
             // (Sans banc et jamais lancé : le settings.ini commun part de celui du banc, en 2K DLSS Qualité.
             // Avec le banc, c'est jouer.ps1 qui l'écrit, avec l'image qu'il reçoit.)
-            if (!mesuree && !ini.Existe) { ini.PoserImage(ImageVodka.De(ImageVodka.ParDefaut)); ini.Ecrire(); }
+            // (1.7.1) Sans banc : la config de ce PC ; son image posée une seule fois (ConfigPc.PoserImage : jamais sur le PC
+            // du banc, ni après « Revenir aux réglages d'origine ») ; hnh-pc.ini tenu à jour (s'il existe : jamais sur le PC
+            // principal). settings.ini qui manque encore : l'image de départ, comme avant.
+            ConfigPc cfg = null;
+            string imagePosee = null;
+            if (!mesuree)
+            {
+                cfg = ConfigPourLancer();
+                try
+                {
+                    imagePosee = ConfigPc.PoserImage(ini, cfg, E.Reglages, E.Vodka.PcDuBanc);
+                    E.Reglages.Enregistrer();
+                }
+                catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { Journal.Erreur("Image de la config de ce PC non posée", x); }
+                if (!ini.Existe) { ini.PoserImage(ImageVodka.De(ImageVodka.ParDefaut)); ini.Ecrire(); }
+                if (!E.Vodka.PcDuBanc && cfg != null) InstallUnClic.ProfilPc.NoterConfig(p.Dossier, cfg);
+            }
             ImageVodka im = ini.Image();
             LancementVodka.Commande commande;
             try { commande = LancementVodka.Partie(E.Vodka, p, im, ImageAuLancement(ini), false); }
             catch (InvalidOperationException x) { Dire("Le jeu ne peut pas être lancé : " + x.Message + ".", "Mauvais"); return; }
             var resume = new List<string> { "« Continuer ma partie » : " + p.Nom + ", " + PhraseImagePartie(ini, mesuree, E.Vodka.BancJouer.Length > 0) };
+            if (imagePosee != null) resume.Add(char.ToUpperInvariant(imagePosee[0]) + imagePosee.Substring(1) + ".");
+            List<string> prereglages = E.Vodka.Prereglages(p);
+            // (Les noms des préréglages seulement : les variables sont dans l'encadré « Technique » et dans le journal.)
+            if (prereglages.Count > 0 && cfg != null)
+            {
+                resume.Add("Préréglages de ce PC passés au jeu : " + string.Join(" et ", cfg.NomsPrereglages()) + ".");
+                Journal.Info("Préréglages de ce PC passés au jeu (config " + cfg.Niveau + ") : " + string.Join(", ", prereglages) + ".");
+            }
 
             SauvegardesVodka.Copie copie = await Travailler("Copie protégée de ta partie", false, (s, a) => SauvegardesVodka.Garder(E.Racine, c, "avant-partie", DateTime.Now));
             if (copie == null) return;
@@ -609,8 +808,8 @@ namespace Hnh
         static string PhraseImagePartie(IniVodka ini, bool mesuree, bool banc)
         {
             if (!mesuree) return "image " + NomImageVodka(ini) + (banc ? " ; sans mesure (le banc de ce PC ne connaît pas cette version)" : "");
-            ImageVodka im = ini.Image();
-            return "image " + (im ?? ImageVodka.De(ImageVodka.ParDefaut)).Nom + (im == null ? " (settings.ini disait : " + NomImageVodka(ini) + ")" : "") + " ; partie mesurée par le banc";
+            ImageVodka im = ini.Image(), recue = ImageVodka.PourLeBanc(im);
+            return "image " + recue.Nom + (im != recue ? " (settings.ini disait : " + NomImageVodka(ini) + ")" : "") + " ; partie mesurée par le banc";
         }
 
         async Task PartieMesure()
@@ -633,7 +832,7 @@ namespace Hnh
             Finir(r, resume);
         }
 
-        ImageVodka ImageMesure() { return new IniVodka(PaquetCommun.Reglages).Image() ?? ImageVodka.De(ImageVodka.ParDefaut); }
+        ImageVodka ImageMesure() { return ImageVodka.PourLeBanc(new IniVodka(PaquetCommun.Reglages).Image()); }
 
         // (Aussi pour les aperçus : les questions telles qu'elles s'affichent.) Le texte vaut avec la
         // correction 4.1 du banc : le bouton n'est proposé qu'avec elle (BoutonBateau).
