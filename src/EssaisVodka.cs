@@ -111,6 +111,7 @@ namespace Hnh
                 Occupe();
                 FinDeLancement();
                 UnAutrePc(d);
+                Vodka071(d, modele);
                 CorrectifGameDir(d, modele);
                 Banc(d, e);
                 MessagesLongs(d, e);
@@ -195,8 +196,15 @@ namespace Hnh
             string defaut = DefautDeMnk(mnk);
             Verif("les touches d'origine du launcher sont DEFAULT_BINDINGS_INI de VODKA 0.6.3, à l'octet près", defaut != null && defaut == TouchesVodka.TexteOrigine,
                 defaut == null ? "introuvable dans " + mnk : Encoding.UTF8.GetByteCount(TouchesVodka.TexteOrigine) + " octets, " + TouchesVodka.TexteOrigine.Count(c => c == '\n') + " lignes");
+            // (1.7.0) Et celles de la 0.7.1, si son code source est sur ce PC (lu seulement).
+            string mnk071 = Path.Combine(modele, @"references-copie\vodka-main-20261214\source\vodka-main\crates\larp-hle\src\modules\gameinput\mnk.rs");
+            string defaut071 = DefautDeMnk(mnk071);
+            if (File.Exists(mnk071))
+                Verif("1.7.0 : les touches d'origine de la 0.7.1 sont DEFAULT_BINDINGS_INI de son code source, à l'octet près", defaut071 != null && defaut071 == TouchesVodka.TexteOrigine071,
+                    defaut071 == null ? "introuvable dans " + mnk071 : Encoding.UTF8.GetByteCount(TouchesVodka.TexteOrigine071) + " octets, " + TouchesVodka.TexteOrigine071.Count(c => c == '\n') + " lignes");
+            else Ecrire("  (code source de VODKA 0.7.1 absent de ce PC : comparaison sautée)");
             foreach (PaquetVodka p in e.Paquets)
-                if (File.Exists(p.Touches)) Ecrire("  " + p.Touches + " : " + (Lu(p.Touches) == TouchesVodka.TexteOrigine ? "les touches d'origine, à l'octet près" : "changé (à la main, ou par le menu F10)"));
+                if (File.Exists(p.Touches)) Ecrire("  " + p.Touches + " (VODKA " + (p.VersionVodka.Length > 0 ? p.VersionVodka : "?") + ") : " + (Lu(p.Touches) == TouchesVodka.TexteOrigineDe(p.VersionVodka) ? "les touches d'origine, à l'octet près" : "changé (à la main, ou par le menu F10)"));
             string depart = Path.Combine(modele, @"references-copie\banc-larp131\depart\settings-vodka.ini");
             Verif("le settings.ini de départ du launcher est celui du banc, à l'octet près", File.Exists(depart) && File.ReadAllBytes(depart).SequenceEqual(new UTF8Encoding(false).GetBytes(IniVodka.TexteDepart)), depart);
             var ini = new IniVodka(Path.Combine(Path.GetTempPath(), "absent-" + Guid.NewGuid().ToString("N"), "settings.ini"));
@@ -780,19 +788,24 @@ namespace Hnh
         {
             Titre("Un autre PC : nom et version du paquet installé, textes (revue 55, 2.5 et 2.6)");
             // (Des dossiers d'essai : Vodka.Lire ne fait que regarder.)
-            PaquetVodka sans = Vodka.Lire("vodka-publie", Path.Combine(d, "autre-pc-sans-build", "outil", "vodka"), Vodka.NomPublie);
-            Verif("2.5 : sans BUILD.txt, « VODKA 0.6.3 (installé par le launcher) », « VODKA 0.6.3 (skuza), tel qu'il est livré »",
-                sans.Nom == "VODKA 0.6.3 (installé par le launcher)" && sans.Version == "VODKA 0.6.3 (skuza), tel qu'il est livré" && !sans.NotreBuild && !sans.Version.Contains("BUILD.txt"), sans.Nom + " ; " + sans.Version);
+            // (1.7.0) La version de VODKA est lue dans le paquet (VODKA\CHANGELOG.md), plus écrite dans le launcher.
+            string sansBuild = Path.Combine(d, "autre-pc-sans-build", "outil", "vodka");
+            Texte(Path.Combine(sansBuild, "VODKA", "CHANGELOG.md"), "# Changelog\n\n## 0.7.1 - Particle fix, Linux launcher, shader preparation and stability\n\n- essai\n\n## 0.6.3 - avant\n");
+            PaquetVodka sans = Vodka.Lire("vodka-publie", sansBuild, Vodka.NomPublie);
+            Verif("2.5 : sans BUILD.txt, « VODKA 0.7.1 (installé par le launcher) », « VODKA 0.7.1 (skuza), tel qu'il est livré » (version lue dans CHANGELOG.md)",
+                sans.Nom == "VODKA 0.7.1 (installé par le launcher)" && sans.Version == "VODKA 0.7.1 (skuza), tel qu'il est livré" && sans.VersionVodka == "0.7.1" && !sans.NotreBuild && !sans.Version.Contains("BUILD.txt"), sans.Nom + " ; " + sans.Version);
             string avecBuild = Path.Combine(d, "autre-pc-avec-build", "outil", "vodka");
-            Texte(Path.Combine(avecBuild, "BUILD.txt"), "HNH build\ncommit 5ebc7a0b ; identifiant hnh-vodka-5ebc7a0b ; compile le 2026-12-12 16:31\n");
+            Texte(Path.Combine(avecBuild, "BUILD.txt"), "HNH build sur VODKA 0.7.1 (skuza, GPL-3.0-or-later)\ncommit 81e185e2 ; identifiant hnh-vodka-071-81e185e2 ; compile le 2026-12-14 13:36\n");
             PaquetVodka avec = Vodka.Lire("vodka-publie", avecBuild, Vodka.NomPublie);
-            Verif("2.5 : avec BUILD.txt (le jour où le paquet publié sera notre build) : notre build, son commit",
-                avec.NotreBuild && avec.Nom == "HNH build (installé par le launcher)" && avec.Version.StartsWith("HNH build sur VODKA 0.6.3, commit 5ebc7a0b, compilé le ", StringComparison.Ordinal), avec.Nom + " ; " + avec.Version);
+            Verif("2.5 : avec BUILD.txt (notre build) : notre build, son commit, la version de VODKA de BUILD.txt (sans CHANGELOG.md)",
+                avec.NotreBuild && avec.Nom == "HNH build (installé par le launcher)" && avec.Version.StartsWith("HNH build sur VODKA 0.7.1, commit 81e185e2, compilé le ", StringComparison.Ordinal), avec.Nom + " ; " + avec.Version);
             string autrePc = Path.Combine(Path.GetTempPath(), "jamais-cree", "autre-PC");
-            EtatVodka f = Etat(false, "", Faux(autrePc, "vodka-publie", @"outil\vodka", true));
+            PaquetVodka fauxPublie = Faux(autrePc, "vodka-publie", @"outil\vodka", true);
+            fauxPublie.VersionVodka = "0.7.1";
+            EtatVodka f = Etat(false, "", fauxPublie);
             Vodka.Choisir(f, "");
             string note = VuePrincipale.NoteBase(f);
-            Verif("2.6 : sur un autre PC, la note de la version ne parle ni du secours ni de notre build", note.Contains("VODKA 0.6.3, de skuza") && !note.Contains("secours") && !note.Contains("Notre build") && !note.Contains("toutes les versions"), note);
+            Verif("2.6 : sur un autre PC, la note de la version ne parle ni du secours ni de notre build", note.Contains("VODKA 0.7.1, de skuza") && !note.Contains("secours") && !note.Contains("Notre build") && !note.Contains("toutes les versions"), note);
             EtatVodka l = Etat(true, "x", Faux(autrePc, "vodka", @"references-copie\vodka-0.6.3", true), Faux(autrePc, "hnh-vodka", @"outil\hnh-vodka", true));
             l.VersionSecours = "HNH-2026.12.05.2";
             Vodka.Choisir(l, "");
@@ -804,6 +817,117 @@ namespace Hnh
             Verif("2.6 : le conseil d'image vient de la carte de ce PC (16 Go : les quatre ; 8 Go : 2K DLSS Qualité ou 1080p DLAA ; inconnue : 2K DLSS Qualité)",
                 cg.Contains("carte de 16 Go") && cg.Contains("les quatre images") && c8.Contains("carte de 8 Go") && c8.Contains("2K DLSS Qualité ou 1080p DLAA") && c0.Contains("2K DLSS Qualité pour commencer")
                 && new[] { cg, c8, c0 }.All(x => x.EndsWith("C'est ton choix à chaque partie.", StringComparison.Ordinal) && !x.Contains("piste de FPS")), cg + " | " + c8 + " | " + c0);
+        }
+
+        // ---------- (1.7.0) VODKA 0.7.1 : version lue, programme et partie à part, listes de pipelines v2, touches ----------
+
+        static void Vodka071(string d, string modele)
+        {
+            Titre("1.7.0 : VODKA 0.7.1 (version lue, programme et partie à part, listes de pipelines, touches)");
+            // 1. La version de VODKA d'un paquet.
+            string pv = Path.Combine(d, "version-vodka");
+            Texte(Path.Combine(pv, "a", "VODKA", "CHANGELOG.md"), "# Changelog\r\n\r\n## v0.6.3 - avant\r\n");
+            Texte(Path.Combine(pv, "b", "BUILD.txt"), "HNH build sur VODKA 0.7.1 (skuza, GPL-3.0-or-later) : essai\ncommit 81e185e2\n");
+            Texte(Path.Combine(pv, "c", "BASE-VODKA.txt"), "base VODKA 0.7.2 (essai)\n");
+            Directory.CreateDirectory(Path.Combine(pv, "d"));
+            Verif("la version de VODKA : CHANGELOG.md (« ## v0.6.3 »), sinon BUILD.txt, sinon BASE-VODKA.txt, sinon rien",
+                Vodka.VersionDe(Path.Combine(pv, "a")) == "0.6.3" && Vodka.VersionDe(Path.Combine(pv, "b")) == "0.7.1" && Vodka.VersionDe(Path.Combine(pv, "c")) == "0.7.2" && Vodka.VersionDe(Path.Combine(pv, "d")) == "",
+                Vodka.VersionDe(Path.Combine(pv, "a")) + ", " + Vodka.VersionDe(Path.Combine(pv, "b")) + ", " + Vodka.VersionDe(Path.Combine(pv, "c")) + ", « " + Vodka.VersionDe(Path.Combine(pv, "d")) + " »");
+            string reel = Path.Combine(modele, @"references-copie\vodka-0.6.3");
+            if (Directory.Exists(reel)) Ecrire("  version lue dans " + reel + " : « " + Vodka.VersionDe(reel) + " »");
+
+            // 2. La ligne « 'vodka' » de jouer.ps1 : le programme lancé ; la partie reste dans le dossier commun (D1).
+            string inst = Path.Combine(d, "installation-071");
+            string commun = Path.Combine(inst, "references-copie", "vodka-0.6.3"), telQuel = Path.Combine(inst, "outil", "vodka071-tel-quel");
+            string ligneOrigine = "    'vodka' { $racine = Join-Path $copie 'vodka-0.6.3'; $binNom = 'VODKA'; $exeNom = 'vodka' }";
+            string ligneApres = "    'vodka' { $racine = '" + telQuel + "'; $binNom = 'VODKA'; $exeNom = 'vodka' }  # VODKA 0.7.1 tel quel (installer-vodka071.ps1, 14 dec. 2026)";
+            Verif("jouer.ps1 : « Join-Path $copie 'vodka-0.6.3' » et un chemin entre apostrophes sont lus ; une autre ligne ne l'est pas",
+                Vodka.ProgrammeDuBanc("switch ($Paquet) {\r\n" + ligneOrigine + "\r\n}", inst) == commun && Vodka.ProgrammeDuBanc("x\n" + ligneApres + "\n", inst) == telQuel
+                && Vodka.ProgrammeDuBanc("    'vodka' { $racine = $autre; }", inst) == null && Vodka.ProgrammeDuBanc("", inst) == null,
+                Vodka.ProgrammeDuBanc(ligneApres, inst) ?? "null");
+            // (Aucun vodka.exe : launch-banc.ps1 suffit à faire un paquet ; jamais d'exe factice dans un dossier d'essai.)
+            Texte(Path.Combine(commun, "VODKA", "launch-banc.ps1"), "# essai\r\n");
+            Texte(Path.Combine(commun, "VODKA", "bindings.ini"), TouchesVodka.TexteOrigine);
+            Texte(Path.Combine(commun, "data", Vodka.Titre, "settings.ini"), "resolution = 2560x1440\n");
+            Texte(Path.Combine(telQuel, "VODKA", "launch-banc.ps1"), "# essai\r\n");
+            Texte(Path.Combine(telQuel, "VODKA", "CHANGELOG.md"), "## 0.7.1 - essai\n");
+            Texte(Path.Combine(inst, "references-copie", "banc-larp131", "jouer.ps1"), "switch ($Paquet) {\r\n" + ligneOrigine + "\r\n}\r\n");
+            EtatVodka avant = Vodka.Lire(inst, "");
+            PaquetVodka va = avant.De("vodka");
+            Verif("avant installer-vodka071 : « vodka » est le dossier commun lui-même (rien à part)", va != null && Vodka.Memes(va.Dossier, commun) && !va.DonneesAPart && Vodka.Memes(va.Reglages, Path.Combine(commun, "data", Vodka.Titre, "settings.ini")),
+                va != null ? va.Dossier : "absent");
+            Texte(Path.Combine(inst, "references-copie", "banc-larp131", "jouer.ps1"), "switch ($Paquet) {\r\n" + ligneApres + "\r\n}\r\n");
+            EtatVodka apres = Vodka.Lire(inst, "");
+            PaquetVodka vb = apres.De("vodka");
+            Verif("après : « vodka » lance outil\\vodka071-tel-quel (sa version : 0.7.1) ; partie, réglages et touches restent dans references-copie\\vodka-0.6.3",
+                vb != null && Vodka.Memes(vb.Dossier, telQuel) && vb.DonneesAPart && Vodka.Memes(vb.DossierDonnees, commun) && vb.VersionVodka == "0.7.1"
+                && Vodka.Memes(vb.Reglages, Path.Combine(commun, "data", Vodka.Titre, "settings.ini")) && Vodka.Memes(vb.Touches, Path.Combine(commun, "VODKA", "bindings.ini"))
+                && Vodka.Memes(vb.Exe, Path.Combine(telQuel, "VODKA", "vodka.exe")) && Vodka.Memes(vb.JournalJeu, Path.Combine(telQuel, "logs", "play.log")) && vb.Nom == "VODKA 0.7.1 d'origine (raccourci GTA 6)",
+                vb != null ? vb.Dossier + " ; partie " + vb.DossierDonnees + " ; " + vb.Nom + " ; touches " + vb.Touches : "absent");
+            Verif("après : le paquet commun (D1) est toujours « vodka »", apres.Commun == vb);
+            // Sans banc (un autre PC qui aurait cette disposition) : la partie et les touches du dossier commun passent au jeu.
+            var sansBanc = new EtatVodka();
+            sansBanc.Paquets.Add(vb);
+            Vodka.Choisir(sansBanc, "vodka");
+            LancementVodka.Commande cmd = LancementVodka.Partie(sansBanc, vb, ImageVodka.De("1440"), "2560x1440", false);
+            Verif("sans banc : « vodka » reçoit LARP_DATA_DIR et LARP_MNK_BINDINGS du dossier commun (sa partie n'est pas dans son programme)",
+                cmd.Arguments.Contains("LARP_DATA_DIR=" + Path.Combine(commun, "data")) && cmd.Arguments.Contains("LARP_MNK_BINDINGS=" + Path.Combine(commun, "VODKA", "bindings.ini")), cmd.Arguments);
+
+            // 3. Les listes de pipelines : VODKA 0.7 en garde jusqu'à 8 (warm-manifest-v2-<identité>.bin), la plus récente compte.
+            string blobs = vb.Blobs;
+            Directory.CreateDirectory(blobs);
+            Verif("0.7.1 sans liste encore : le nom de la 0.6.3 en repli, « VODKA 0.7.1 en garde jusqu'à 8 »", vb.ManifestesV2 && Path.GetFileName(vb.Manifeste) == "warm-manifest-v1.bin", vb.Manifeste);
+            string vieux = Path.Combine(blobs, Vodka.PrefixeManifesteV2 + "aaaa.bin"), recent = Path.Combine(blobs, Vodka.PrefixeManifesteV2 + "bbbb.bin");
+            Texte(vieux, "VICMAN02 vieux");
+            Texte(recent, "VICMAN02 recent");
+            File.SetLastWriteTimeUtc(vieux, DateTime.UtcNow.AddHours(-2));
+            File.SetLastWriteTimeUtc(recent, DateTime.UtcNow.AddMinutes(-1));
+            Verif("0.7.1 : la liste la plus récente (warm-manifest-v2-bbbb.bin)", Vodka.Memes(vb.Manifeste, recent), vb.Manifeste);
+            PaquetVodka v063 = avant.De("vodka");
+            Verif("0.6.3 (version inconnue ou plus ancienne) : warm-manifest-v1.bin", !v063.ManifestesV2 && Path.GetFileName(v063.Manifeste) == "warm-manifest-v1.bin", v063.Manifeste);
+
+            // 4. Les touches : celles de la 0.7.1 (cinq lignes et quatre actions de plus) quand une version 0.7 lit le fichier.
+            string absent = Path.Combine(d, "touches-071", "absent", "bindings.ini");
+            var t063 = new TouchesVodka(absent, "0.6.3");
+            var t071 = new TouchesVodka(absent, "0.7.1");
+            string[] nouvelles = { "Horn", "AircraftPitchForward", "AircraftPitchBack", "AircraftGear" };
+            Verif("0.6.3 : ni klaxon, ni tangage, ni train d'atterrissage ; 0.7.1 : les quatre, avec les touches d'origine de VODKA (N, Maj, Ctrl, G)",
+                t063.Actions.All(a => !nouvelles.Contains(a.Cle)) && nouvelles.All(n => t071.Actions.Any(a => a.Cle == n))
+                && string.Join(",", t071.De("Horn").Origine) == "N" && string.Join(",", t071.De("AircraftPitchForward").Origine) == "Shift"
+                && string.Join(",", t071.De("AircraftPitchBack").Origine) == "Ctrl" && string.Join(",", t071.De("AircraftGear").Origine) == "G"
+                && t071.De("Horn").Unique && t071.De("AircraftGear").Unique && !t071.De("AircraftPitchForward").Unique && t071.De("AircraftGear").Alias.Contains("LandingGear"),
+                t063.Actions.Count + " actions en 0.6.3, " + t071.Actions.Count + " en 0.7.1");
+            Verif("0.7.1 : AutoPadLayout = 1 d'origine ; « Touches d'origine » donne le texte de la 0.7.1", t071.Reglage("AutoPadLayout", "auto_pad_layout") == "1" && t071.Origine == TouchesVodka.TexteOrigine071 && t063.Origine == TouchesVodka.TexteOrigine);
+            string f071 = Path.Combine(d, "touches-071", "bindings.ini");
+            Texte(f071, TouchesVodka.TexteOrigine.Replace("Headlights = H", "Headlights = J").Replace("# Live hotkeys", "Enabled = 0\n# Live hotkeys"));
+            var r = new TouchesVodka(f071, "0.7.1");
+            Verif("un fichier de la 0.6.3 lu en 0.7.1 : ses touches restent, les nouvelles actions prennent leur touche d'origine (VODKA ajoute les lignes manquantes)",
+                r.De("Headlights").Jetons.SequenceEqual(new[] { "J" }) && r.De("Horn").Jetons.SequenceEqual(new[] { "N" }) && !r.De("Horn").DuFichier && !r.EstLOrigine());
+            r.RemettreOrigine();
+            r.Ecrire();
+            Verif("« Touches d'origine » en 0.7.1 : le texte de la 0.7.1, la ligne Enabled = 0 gardée", Lu(f071) == TouchesVodka.TexteOrigine071.Replace("Sensitivity = 0.135\n", "Enabled = 0\nSensitivity = 0.135\n") && new TouchesVodka(f071, "0.7.1").Actions.All(a => a.Jetons.SequenceEqual(a.Origine)),
+                Lu(f071).Length + " caractères");
+            r = new TouchesVodka(f071, "0.7.1");
+            r.Poser("AutoPadLayout", new[] { "auto_pad_layout" }, "0");
+            Verif("AutoPadLayout écrit à sa place (une seule ligne)", System.Text.RegularExpressions.Regex.Matches(r.Texte(), @"(?m)^AutoPadLayout = ").Count == 1 && TouchesVodka.Flag(r.Reglage("AutoPadLayout")) == false);
+
+            // 5. Le runtime Visual C++ : la version qu'il faut lue dans l'en-tête de vodka.exe (au moins 14.44).
+            string exeReel = Path.Combine(modele, @"references-copie\vodka-0.6.3\VODKA\vodka.exe");
+            if (File.Exists(exeReel)) Ecrire("  runtime Visual C++ qu'il faut à " + exeReel + " : " + InstallUnClic.VcMinimum(exeReel) + " ; ce PC : " + (InstallUnClic.RuntimeVcWindows() != null ? InstallUnClic.RuntimeVcWindows().ToString() : "absent"));
+            Verif("un fichier qui n'est pas un programme : le minimum, 14.44", InstallUnClic.VcMinimum(Path.Combine(commun, "VODKA", "launch-banc.ps1")) == new Version(14, 44));
+            Func<Version> avantVc = InstallUnClic.RuntimeVcEssai;
+            try
+            {
+                InstallUnClic.RuntimeVcEssai = () => null;
+                string manque = InstallUnClic.ManqueVc(Path.Combine(commun, "VODKA"));
+                InstallUnClic.RuntimeVcEssai = () => new Version(14, 52, 37025);
+                string present = InstallUnClic.ManqueVc(Path.Combine(commun, "VODKA"));
+                Verif("sans runtime dans Windows ni à côté : « le runtime Visual C++ de Microsoft … absent de ce PC » ; avec la 14.52 : rien ne manque",
+                    manque != null && manque.Contains("absent de ce PC") && present == null, manque ?? "null");
+                Verif("le lien est celui de Microsoft (aka.ms, vc_redist.x64.exe), ouvert seulement sur un clic : le conseil le dit",
+                    InstallUnClic.LienVcRedist == "https://aka.ms/vc14/vc_redist.x64.exe" && InstallUnClic.ConseilVc.Contains("Avec ton accord") && InstallUnClic.ConseilVc.Contains(InstallUnClic.BoutonVc));
+            }
+            finally { InstallUnClic.RuntimeVcEssai = avantVc; }
         }
 
         // ---------- Les commandes de lancement (construites, pas lancées) ----------
@@ -832,7 +956,7 @@ namespace Hnh
             var pub = Faux(modele, "vodka-publie", @"outil\vodka", true);
             c = LancementVodka.Partie(e, pub, ImageVodka.De("1440"), "2560x1440", false);
             Verif("PC principal, une version que le banc ne connaît pas : son lanceur en direct, avec la partie, les touches et l'image communes",
-                c.Arguments == tete + pub.Lanceur + "\" -Reglages \"LARP_DATA_DIR=" + Path.Combine(v.Dossier, "data") + ",LARP_MNK_BINDINGS=" + v.Touches + ",LARP_RESOLUTION=2560x1440\"" && c.Dossier == pub.Bin, c.Arguments);
+                c.Arguments == tete + pub.Lanceur + "\" -Reglages \"LARP_DATA_DIR=" + Path.Combine(v.Donnees, "data") + ",LARP_MNK_BINDINGS=" + v.Touches + ",LARP_RESOLUTION=2560x1440\"" && c.Dossier == pub.Bin, c.Arguments);
 
             // Autre PC (pas de banc) : le paquet installé, en direct, sans mesure.
             string autrePc = Path.Combine(Path.GetTempPath(), "jamais-cree", "autre-PC");

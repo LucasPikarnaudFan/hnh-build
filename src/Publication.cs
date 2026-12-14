@@ -147,6 +147,12 @@ namespace Hnh
         public string Source = SourcesOfficielles.Depot;
         public string Url, Dans, Sha256Archive, Signataire;
         public long TailleArchive;
+        // (1.7.0, paragraphe 7) Un fichier officiel de VODKA, pris à la release de son auteur (Source « officiel », Url
+        // de vodka-win64.zip, Dans, Sha256Archive, TailleArchive). Écrit sans « source » et avec les champs « vodka_url »,
+        // « vodka_dans », « vodka_sha256_archive », « vodka_taille_archive », que les launchers 1.6.x ne connaissent pas
+        // et laissent de côté : ils lisent encore le manifeste, voient « launcher_minimum » et prennent d'abord le
+        // nouveau launcher (une origine inconnue leur ferait refuser toute la publication, sans mise à jour possible).
+        public bool DeLaReleaseVodka;
 
         public string Cle { get { return Chemin.ToLowerInvariant(); } }
         public bool EstLauncher { get { return string.Equals(Chemin, Appli.NomExe, StringComparison.OrdinalIgnoreCase); } }
@@ -172,7 +178,7 @@ namespace Hnh
         public string Produit = ProduitAttendu;
         public string Version = "";          // « HNH-2026.12.12.1 »
         public string Date = "";
-        public string Base = "";             // « VODKA 0.6.3, hnh-vodka 5ebc7a0b »
+        public string Base = "";             // « VODKA 0.7.1, hnh-vodka 81e185e2 » (la version de VODKA : celle du paquet publié)
         public string Precedente = "";
         public string LauncherMinimum = "";  // le launcher le plus ancien qui sait l'installer
         public string LauncherVersion = "";  // (1.6.0, facultatif) la version du launcher de la publication
@@ -285,6 +291,23 @@ namespace Hnh
                 throw new FormatException("« " + f.Chemin + " » : « url », « dans » et « sha256_archive » ne vont qu'avec une source officielle");
             if (signataire != null && Array.IndexOf(SourcesOfficielles.Signataires, signataire) < 0) throw new FormatException("signataire inconnu « " + signataire + " » pour « " + f.Chemin + " »");
             f.Signataire = signataire;
+            // (1.7.0, paragraphe 7) Un fichier officiel de VODKA : sa release, écrite pour que les launchers 1.6.x lisent encore.
+            string vUrl = Chaine(e, "vodka_url", f.Chemin), vDans = Chaine(e, "vodka_dans", f.Chemin), vArchive = Chaine(e, "vodka_sha256_archive", f.Chemin);
+            object vTaille = Json.Champ(e, "vodka_taille_archive");
+            if (vUrl != null || vDans != null || vArchive != null || vTaille != null)
+            {
+                if (source != null || signataire != null) throw new FormatException("« " + f.Chemin + " » : les champs « vodka_… » vont sans « source » ni « signataire »");
+                if (!SourcesOfficielles.EstVodka(vUrl)) throw new FormatException("« " + f.Chemin + " » : adresse hors des releases officielles de VODKA");
+                string refus = SourcesOfficielles.Refus(f.Chemin, vUrl, vDans, vArchive, null);
+                if (refus != null) throw new FormatException("« " + f.Chemin + " » : " + refus);
+                if (!(vTaille is long) || (long)vTaille <= 0 || (long)vTaille > SourcesOfficielles.TailleArchiveMax) throw new FormatException("taille d'archive impossible pour « " + f.Chemin + " »");
+                f.Source = SourcesOfficielles.Officiel;
+                f.Url = vUrl;
+                f.Dans = vDans;
+                f.Sha256Archive = vArchive;
+                f.TailleArchive = (long)vTaille;
+                f.DeLaReleaseVodka = true;
+            }
             if (f.EstLauncher && f.Source != SourcesOfficielles.Depot) throw new FormatException("le launcher ne vient que de notre dépôt");
         }
 
@@ -296,6 +319,13 @@ namespace Hnh
                 var e = new JsonObjet().Avec("chemin", f.Chemin).Avec("taille", f.Taille).Avec("sha256", f.Sha256).Avec("classe", f.Classe);
                 // (1.6.0 : seulement quand ce n'est pas le défaut ; un manifeste sans runtime officiel ni fichier tiré du
                 // jeu reste écrit comme avant.)
+                if (f.DeLaReleaseVodka)
+                {
+                    // (1.7.0) Voir FichierPublie.DeLaReleaseVodka : sans « source », lisible par les launchers 1.6.x.
+                    e.Avec("vodka_url", f.Url).Avec("vodka_dans", f.Dans).Avec("vodka_sha256_archive", f.Sha256Archive).Avec("vodka_taille_archive", f.TailleArchive);
+                    liste.Add(e);
+                    continue;
+                }
                 if (f.Source != SourcesOfficielles.Depot) e.Avec("source", f.Source);
                 if (f.Url != null) e.Avec("url", f.Url);
                 if (f.Dans != null) e.Avec("dans", f.Dans);
@@ -427,6 +457,10 @@ namespace Hnh
         public string NomManifeste, NomSignature;
         // (1.6.0) Ne pas marquer les runtimes connus « source: officiel » (ils viendraient tous de la release).
         public bool SansSourcesOfficielles;
+        // (1.7.0, mission du 14 déc., paragraphe 7) La release ne porte que nos fichiers : un fichier officiel de VODKA vient
+        // de la release de son auteur (sauf le texte de la GPL et les notices de licence qui accompagnent vodka.exe) ; le
+        // runtime Visual C++ n'est jamais publié (chaque PC prend celui de Microsoft). false : la règle 33 de la 1.6.1.
+        public bool Paragraphe7;
     }
 
     sealed class BilanPublication
@@ -537,6 +571,15 @@ namespace Hnh
                 if (m.Fichiers.Any(f => f.Source == SourcesOfficielles.Depot && Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)))
                     && !m.Fichiers.Any(f => string.Equals(Path.GetFileName(f.Chemin), NoticeVc, StringComparison.OrdinalIgnoreCase)))
                     b.Refus.Add("runtime Visual C++ sans sa notice de licence de Microsoft (licenses/" + NoticeVc + ") : il ne part pas sur GitHub.");
+                // (1.7.0) Un fichier pris à la release de VODKA ne s'installe qu'avec un launcher 1.7.0 ou plus récent : un launcher
+                // 1.6.x lit encore ce manifeste (FichierPublie.DeLaReleaseVodka), voit « launcher_minimum » et prend d'abord le nouveau.
+                if (m.Fichiers.Any(f => f.DeLaReleaseVodka) && (m.LauncherMinimum.Length == 0 || Appli.Comparer(m.LauncherMinimum, LauncherMinimumVodka) < 0))
+                    m.LauncherMinimum = LauncherMinimumVodka;
+                // (1.7.0, paragraphe 7) Le garde-fou : aucun fichier officiel de VODKA (hors licences) ni runtime Visual C++ « depot ».
+                if (o.Paragraphe7)
+                    foreach (FichierPublie f in m.Fichiers)
+                        if (f.Source == SourcesOfficielles.Depot && !f.EstLauncher && ((VodkaOfficiel.Contient(f.Sha256) && !VodkaOfficiel.LicenceAdmise(f.Sha256)) || Classement.EstRuntimeVc(Path.GetFileName(f.Chemin))))
+                            b.Refus.Add(f.Chemin + " : fichier officiel de VODKA ou runtime Visual C++ : il ne part jamais dans notre release (paragraphe 7)");
                 if (b.Refus.Count > 0) throw new InvalidOperationException(b.Refus.Count + " fichier(s) refusé(s) : aucun manifeste n'est écrit");
 
                 // 3. Le manifeste (relu avant d'être posé), puis sa signature.
@@ -569,11 +612,30 @@ namespace Hnh
         // shader-replace) ; les 3 DLL du runtime Visual C++ aussi, telles quelles, avec leur notice de licence de Microsoft
         // (VCRUNTIME-NOTICE.txt, contrôlée par Preparer). Un shader tiré du jeu qui n'est pas dans cette
         // release (fait sur ce PC, ou modifié) reste « partage », ou est refusé s'il partirait sur GitHub (règle 22).
+        // (1.7.0, paragraphe 7) Avec o.Paragraphe7 : un fichier identique à un fichier de la release officielle de VODKA vient de
+        // cette release (« officiel », écrit pour les launchers 1.6.x : DeLaReleaseVodka), sauf le texte de la GPL et les notices
+        // de licence (LicenceAdmise), qui accompagnent notre vodka.exe ; le runtime Visual C++ est refusé.
         static void Annoter(FichierPublie f, string origine, OptionsPublication o, BilanPublication b)
         {
             FichierOfficiel off = o.SansSourcesOfficielles ? null : SourcesOfficielles.ParSha(f.Sha256);
             bool deVodka = VodkaOfficiel.Contient(f.Sha256);
             bool vc = Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)), vcAdmis = false;
+            if (o.Paragraphe7 && !f.EstLauncher)
+            {
+                if (vc) { b.Refus.Add(f.Chemin + " : runtime Visual C++ : il ne part jamais dans notre release (paragraphe 7) ; chaque PC prend celui de Microsoft"); return; }
+                if (off == null && deVodka && !VodkaOfficiel.LicenceAdmise(f.Sha256))
+                {
+                    FichierVodka fv = VodkaOfficiel.Canonique(f.Sha256);
+                    f.Source = SourcesOfficielles.Officiel;
+                    f.Url = VodkaOfficiel.Url;
+                    f.Dans = fv.Chemin;
+                    f.Sha256Archive = VodkaOfficiel.Sha256Release;
+                    f.TailleArchive = VodkaOfficiel.TailleRelease;
+                    f.Signataire = null;
+                    f.DeLaReleaseVodka = true;
+                    return;
+                }
+            }
             bool partage = !deVodka && !vc && o.CheminsDuPartage != null
                 && o.CheminsDuPartage.Any(x => string.Equals(Manifeste.CheminSur(x), f.Chemin, StringComparison.OrdinalIgnoreCase));
             if (off != null && !f.EstLauncher)
@@ -613,6 +675,13 @@ namespace Hnh
         }
 
         static readonly string[] ProgrammesDeTiers = { ".dll", ".exe", ".sys" };
+        // (1.7.0) Le premier launcher qui sait prendre un fichier à la release officielle de VODKA.
+        public const string LauncherReleaseVodka = "1.7.0";
+        // ESSAIS SEULEMENT : le launcher d'essai (compilé en 1.1.0 par essais.ps1, avec le code de cette version) pose ses
+        // packs d'essai avec sa propre version comme minimum, sinon il ne pourrait pas les installer lui-même. Jamais posé
+        // hors des essais ; null : LauncherReleaseVodka.
+        public static string LauncherReleaseVodkaEssai;
+        public static string LauncherMinimumVodka { get { return LauncherReleaseVodkaEssai ?? LauncherReleaseVodka; } }
         public const string NoticeVc = "VCRUNTIME-NOTICE.txt";
 
         // Écrit un fichier sous un nom provisoire, vidé sur le disque, puis le met en place d'un seul geste.

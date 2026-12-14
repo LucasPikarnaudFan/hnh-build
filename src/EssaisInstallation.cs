@@ -37,6 +37,60 @@ namespace Hnh
 
         static void Titre(string t) { Ecrire(""); Ecrire("== " + t + " =="); }
 
+        // (1.7.0, mission du 14 déc., paragraphe 7) Une publication prête pour GitHub : ce qui part de notre dépôt (« depot ») n'est
+        // que le launcher, notre vodka.exe, nos scripts et textes (launch-banc.ps1, BUILD.txt, SOURCES.txt, hnh-pc.ini), le texte de
+        // la GPL et les notices de licence ; les fichiers officiels de VODKA viennent de sa release (« vodka_url »), les runtimes de
+        // tiers de leur source officielle ; aucun runtime Visual C++. Et un launcher 1.6.x lit encore le manifeste : sans
+        // « source » inconnue, origines et signataires d'avant, « launcher_minimum » 1.7.0 quand un fichier vient de VODKA.
+        static void Paragraphe7(ManifestePublication m, string texte, bool notreExe, string exeAttendu)
+        {
+            var depot = m.Fichiers.Where(f => f.Source == SourcesOfficielles.Depot).ToList();
+            var horsListe = depot.Where(f =>
+            {
+                string c = f.Chemin, n = Path.GetFileName(c).ToLowerInvariant();
+                if (f.EstLauncher) return false;
+                if (VodkaOfficiel.LicenceAdmise(f.Sha256)) return false;
+                if (VodkaOfficiel.Contient(f.Sha256)) return true;
+                if (n == "vodka.exe") return !notreExe;
+                return !(n == "launch-banc.ps1" || n == "build.txt" || n == "sources.txt" || n == "hnh-pc.ini" || n == "lisez-moi.txt");
+            }).Select(f => f.Chemin).ToList();
+            FichierPublie exe = m.Fichiers.FirstOrDefault(f => f.Chemin.EndsWith("VODKA/vodka.exe", StringComparison.OrdinalIgnoreCase));
+            bool exeBon = exe != null && exe.Sha256 == Sha(exeAttendu) && (notreExe ? exe.Source == SourcesOfficielles.Depot : exe.DeLaReleaseVodka);
+            Verif("paragraphe 7 : de notre dépôt seulement le launcher, " + (notreExe ? "notre vodka.exe, " : "") + "nos scripts et textes, la GPL et les notices de licence (" + depot.Count + " fichiers)",
+                horsListe.Count == 0 && exeBon, horsListe.Count > 0 ? "en trop : " + string.Join(", ", horsListe.Take(5)) : string.Join(", ", depot.Select(f => Path.GetFileName(f.Chemin)).Distinct().Take(12)));
+            var deVodka = m.Fichiers.Where(f => VodkaOfficiel.Contient(f.Sha256) && !VodkaOfficiel.LicenceAdmise(f.Sha256)).ToList();
+            Verif("paragraphe 7 : chaque fichier officiel de VODKA (" + deVodka.Count + ") vient de sa release (" + VodkaOfficiel.Url + "), à l'entrée de même contenu",
+                deVodka.All(f => f.DeLaReleaseVodka && f.EstOfficiel && f.Url == VodkaOfficiel.Url && f.Sha256Archive == VodkaOfficiel.Sha256Release && f.TailleArchive == VodkaOfficiel.TailleRelease
+                    && f.Signataire == null && VodkaOfficiel.Canonique(f.Sha256).Chemin == f.Dans));
+            Verif("paragraphe 7 : aucun runtime Visual C++ ni sa notice ; les runtimes de tiers (.dll) viennent de leur source officielle, avec leur signataire",
+                !m.Fichiers.Any(f => Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)) || f.Chemin.EndsWith(Publication.NoticeVc, StringComparison.OrdinalIgnoreCase))
+                && m.Fichiers.Where(f => f.Chemin.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).All(f => f.EstOfficiel && !f.DeLaReleaseVodka && f.Signataire != null));
+            // Ce qu'un launcher 1.6.x lit : le même texte, sans les champs « vodka_… » qu'il laisse de côté.
+            JsonObjet j = (JsonObjet)Json.Lire(texte);
+            var entrees = ((List<object>)Json.Champ(j, "fichiers")).Cast<JsonObjet>().ToList();
+            string[] anciennes = { "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/", "https://github.com/NVIDIA/DLSS/", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/" };
+            var refus162 = new List<string>();
+            foreach (JsonObjet e in entrees)
+            {
+                string chemin = Json.Champ(e, "chemin") as string, source = Json.Champ(e, "source") as string, url = Json.Champ(e, "url") as string, sig = Json.Champ(e, "signataire") as string;
+                bool vodkaE = Json.Champ(e, "vodka_url") != null;
+                if (source != null && source != "officiel" && source != "partage") refus162.Add(chemin + " : source « " + source + " »");
+                if (vodkaE && (source != null || url != null || sig != null || Json.Champ(e, "dans") != null)) refus162.Add(chemin + " : vodka_url avec des champs d'avant");
+                if (source == "officiel" && (url == null || !anciennes.Any(x => url.StartsWith(x, StringComparison.Ordinal)))) refus162.Add(chemin + " : origine " + url);
+                if (sig != null && Array.IndexOf(SourcesOfficielles.Signataires, sig) < 0) refus162.Add(chemin + " : signataire " + sig);
+            }
+            object format = Json.Champ(j, "format");
+            bool aVodka = entrees.Any(e => Json.Champ(e, "vodka_url") != null);
+            string min = Json.Champ(j, "launcher_minimum") as string ?? "";
+            Verif("lisible par un launcher 1.6.x : sources « officiel »/« partage » seulement, origines et signataires d'avant, format 1" + (aVodka ? ", « launcher_minimum » " + Publication.LauncherMinimumVodka + " (il prend d'abord le nouveau launcher)" : ""),
+                refus162.Count == 0 && (format == null || (format is long && (long)format <= 1)) && (!aVodka || Appli.Comparer(min, Publication.LauncherMinimumVodka) >= 0),
+                refus162.Count > 0 ? string.Join(" | ", refus162.Take(4)) : entrees.Count + " entrées, dont " + entrees.Count(e => Json.Champ(e, "vodka_url") != null) + " de la release de VODKA ; launcher_minimum « " + min + " »");
+            // Relu par ce launcher : les mêmes provenances (aller-retour).
+            ManifestePublication relu = ManifestePublication.Lire(texte);
+            Verif("relu par la 1.7.0 : mêmes fichiers, mêmes provenances", relu.Fichiers.Count == m.Fichiers.Count
+                && relu.Fichiers.All(f => { FichierPublie g = m.Chercher(f.Chemin); return g != null && g.Sha256 == f.Sha256 && g.Source == f.Source && g.Url == f.Url && g.Dans == f.Dans && g.DeLaReleaseVodka == f.DeLaReleaseVodka; }));
+        }
+
         static bool Verif(string nom, bool bon, string detail = "")
         {
             if (bon) reussis++; else echecs++;
@@ -222,6 +276,10 @@ namespace Hnh
             var chrono = Stopwatch.StartNew();
             Programmes.JeuEnCoursEssai = () => false;
             string jeuReel = a.Valeur("jeu-reel"), vodkaReel = a.Valeur("vodka-reel");
+            // (1.7.0) Ce launcher d'essai (essais.ps1 le compile en 1.1.0) installe lui-même ses packs d'essai, dont les fichiers
+            // officiels de VODKA viennent de sa release : leur « launcher_minimum » est sa propre version. La vraie valeur (1.7.0)
+            // a son essai, avec le pack du paragraphe 7.
+            if (Appli.Comparer(Appli.VersionTexte, Publication.LauncherReleaseVodka) < 0) Publication.LauncherReleaseVodkaEssai = Appli.VersionTexte;
             Ecrire("Essais de l'installation en un clic et du pack HNH-Setup, " + Appli.Nom + " " + Appli.VersionTexte + ", dans " + d + " ; données = " + Chemins.DonneesAppli + " ; tar = " + Hnh.Tar.Exe);
 
             // Ce qui est hors du dossier d'essai et ne doit pas changer.
@@ -409,19 +467,20 @@ namespace Hnh
                     {
                         paquet = Path.Combine(bs.Dossier, InstallUnClic.DossierPaquet);
                         string dv = Path.Combine(vodka, "VODKA");
-                        var attendus = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Appli.NomExe, "outil/vodka/BUILD.txt", "outil/vodka/SOURCES.txt", "outil/vodka/VODKA/licenses/VCRUNTIME-NOTICE.txt" };
-                        foreach (string n in InstallUnClic.RuntimeVodka) attendus.Add("outil/vodka/VODKA/" + n);
+                        // (1.7.0, paragraphe 7) Ni le runtime Visual C++ ni sa notice : chaque PC prend celui de Microsoft.
+                        var attendus = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Appli.NomExe, "outil/vodka/BUILD.txt", "outil/vodka/SOURCES.txt" };
                         foreach (string f in Directory.GetFiles(dv, "*", SearchOption.AllDirectories))
                         {
                             string rel = f.Substring(dv.Length + 1).Replace('\\', '/');
                             string bas = rel.ToLowerInvariant();
-                            if (bas == "vodka.pdb" || bas == "bindings.ini" || bas.StartsWith("scripts/", StringComparison.Ordinal)) continue;
+                            if (bas == "vodka.pdb" || bas == "bindings.ini" || bas.StartsWith("scripts/", StringComparison.Ordinal) || bas.StartsWith("linux/", StringComparison.Ordinal) || bas == "vodka-launcher.exe") continue;
                             attendus.Add("outil/vodka/VODKA/" + rel);
                         }
                         var publies = new HashSet<string>(bs.M.Fichiers.Select(f => f.Chemin), StringComparer.OrdinalIgnoreCase);
                         var enTrop = publies.Except(attendus, StringComparer.OrdinalIgnoreCase).ToList();
                         var manquent = attendus.Except(publies, StringComparer.OrdinalIgnoreCase).ToList();
-                        Verif("le pack contient exactement le launcher, notre VODKA (sans vodka.pdb, bindings.ini, scripts), ses licences et le runtime Visual C++", enTrop.Count == 0 && manquent.Count == 0,
+                        Verif("le pack contient exactement le launcher, notre VODKA (sans vodka.pdb, bindings.ini, scripts) et ses licences ; plus de runtime Visual C++ (paragraphe 7)", enTrop.Count == 0 && manquent.Count == 0
+                            && !bs.M.Fichiers.Any(f => Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)) || f.Chemin.EndsWith(Publication.NoticeVc, StringComparison.OrdinalIgnoreCase)),
                             bs.M.Fichiers.Count + " fichiers, " + Hnh.Texte.Taille(bs.M.TailleTotale) + (enTrop.Count > 0 ? " ; en trop : " + string.Join(", ", enTrop.Take(3)) : "") + (manquent.Count > 0 ? " ; manquent : " + string.Join(", ", manquent.Take(3)) : ""));
                         var interdits = bs.M.Fichiers.Where(f => Classement.Jamais(f.Chemin) != null || f.Chemin.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase) || f.Chemin.EndsWith(".ttpf", StringComparison.OrdinalIgnoreCase)
                             || f.Chemin.IndexOf("game-dir", StringComparison.OrdinalIgnoreCase) >= 0 || f.Chemin.IndexOf("/cache/", StringComparison.OrdinalIgnoreCase) >= 0 || f.Chemin.IndexOf("jeton", StringComparison.OrdinalIgnoreCase) >= 0).Select(f => f.Chemin).ToList();
@@ -433,6 +492,7 @@ namespace Hnh
                         string dossierPub = Path.Combine(paquet, Version);
                         byte[] man = File.ReadAllBytes(Path.Combine(dossierPub, ManifestePublication.NomFichier)), sig = File.ReadAllBytes(Path.Combine(dossierPub, ManifestePublication.NomSignature));
                         Verif("publication du pack signée (clé éphémère)", Signatures.Verifier(man, sig, Signatures.ClesEssai) == null);
+                        Paragraphe7(bs.M, Encoding.UTF8.GetString(man), true, Path.Combine(dv, "vodka.exe"));
                         Verif("HNH-Setup.exe : le launcher lui-même ; LISEZMOI.html à côté", Sha(Path.Combine(bs.Dossier, Setup.NomExe)) == Sha(Chemins.Exe) && File.Exists(Path.Combine(bs.Dossier, Setup.NomLisezmoi))
                             && File.ReadAllText(Path.Combine(bs.Dossier, Setup.NomLisezmoi), Encoding.UTF8).Contains("ne se télécharge jamais depuis Internet"));
                         var laisses = string.Join(" | ", bs.Laisses);
@@ -444,6 +504,67 @@ namespace Hnh
                         bool zipBon = entrees.Contains(Setup.NomExe) && entrees.Contains(Setup.NomLisezmoi) && entrees.Contains("paquet/" + Version + "/" + ManifestePublication.NomFichier)
                             && entrees.Contains("paquet/" + Version + "/" + ManifestePublication.NomSignature) && entrees.Count == 4 + contenus;
                         Verif("HNH-Setup.zip : HNH-Setup.exe, LISEZMOI.html et la publication, rien d'autre", zipBon, entrees.Count + " entrées, " + Hnh.Texte.Taille(bs.TailleZip) + " (" + Hnh.Texte.Taille(bs.M.TailleTotale) + " non compressés)");
+                    }
+                }
+
+                // ---------- (1.7.0, paragraphe 7) « VODKA » depuis la release officielle extraite ----------
+                string vodkaOff = a.Valeur("vodka-officiel");
+                if (vodkaOff.Length > 0 && File.Exists(Path.Combine(vodkaOff, "vodka.exe")) && vodka.Length > 0)
+                {
+                    Titre("1.7.0 : la publication de notre build et de « VODKA », la release officielle de VODKA lue seulement (paragraphe 7 ; clé éphémère)");
+                    // (La vraie valeur de « launcher_minimum » : ce pack-ci ne s'installe pas pendant l'essai.)
+                    string minimumEssai = Publication.LauncherReleaseVodkaEssai;
+                    Publication.LauncherReleaseVodkaEssai = null;
+                    BilanSetup bo;
+                    try
+                    {
+                        bo = Setup.Preparer(new OptionsSetup { Vodka = vodka, Sortie = Path.Combine(d, "pack-p7"), Version = Version, Signer = o => Signatures.Signer(o, cleSignature),
+                            DossierJeu = jeuReel.Length > 0 ? jeuReel : null, SansZip = true, VodkaOfficiel = vodkaOff }, CancellationToken.None);
+                    }
+                    finally { Publication.LauncherReleaseVodkaEssai = minimumEssai; }
+                    Verif("publication faite, avec « VODKA » pris à la release officielle", bo.Reussi && bo.MVodka != null, bo.Message);
+                    if (bo.Reussi && bo.MVodka != null)
+                    {
+                        Verif("« launcher_minimum » " + Publication.LauncherReleaseVodka + " dans les deux manifestes (un launcher 1.6.x prend d'abord le nouveau launcher)",
+                            bo.M.LauncherMinimum == Publication.LauncherReleaseVodka && bo.MVodka.LauncherMinimum == Publication.LauncherReleaseVodka, bo.M.LauncherMinimum + " / " + bo.MVodka.LauncherMinimum);
+                        string dossierO = Path.Combine(bo.Dossier, InstallUnClic.DossierPaquet, Version);
+                        Paragraphe7(bo.M, File.ReadAllText(Path.Combine(dossierO, ManifestePublication.NomFichier), Encoding.UTF8), true, Path.Combine(vodka, "VODKA", "vodka.exe"));
+                        ManifestePublication mv = bo.MVodka;
+                        string texteV = File.ReadAllText(Path.Combine(dossierO, Builds.Vodka.Manifeste), Encoding.UTF8);
+                        Verif("« VODKA » signé (" + Builds.Vodka.Manifeste + ") ; base « " + Vodka.NomVodka(VodkaOfficiel.Version) + " (tel que publié par son auteur) »",
+                            Signatures.Verifier(File.ReadAllBytes(Path.Combine(dossierO, Builds.Vodka.Manifeste)), File.ReadAllBytes(Path.Combine(dossierO, Builds.Vodka.Signature)), Signatures.ClesEssai) == null
+                            && mv.Base == Vodka.NomVodka(VodkaOfficiel.Version) + " (tel que publié par son auteur)" && mv.Chercher(Appli.NomExe) == null, mv.Base);
+                        FichierPublie exeO = mv.Chercher("VODKA/vodka.exe");
+                        Verif("« VODKA » : son vodka.exe est celui de la release officielle (« vodka_url », entrée vodka.exe de " + VodkaOfficiel.Release + ")",
+                            exeO != null && exeO.DeLaReleaseVodka && exeO.Url == VodkaOfficiel.Url && exeO.Dans == "vodka.exe" && exeO.Sha256 == Sha(Path.Combine(vodkaOff, "vodka.exe")) && exeO.Sha256Archive == VodkaOfficiel.Sha256Release,
+                            exeO != null ? exeO.Sha256.Substring(0, 16) + "… " + (exeO.Url ?? "") : "absent");
+                        FichierPublie lbO = mv.Chercher("VODKA/launch-banc.ps1");
+                        string lbTexte = lbO != null && File.Exists(Path.Combine(dossierO, lbO.Sha256)) ? File.ReadAllText(Path.Combine(dossierO, lbO.Sha256), Encoding.ASCII) : "";
+                        string lbNotre = File.ReadAllText(Path.Combine(vodka, "VODKA", "launch-banc.ps1"), Encoding.ASCII);
+                        Verif("« VODKA » : launch-banc.ps1 = le nôtre sans son bloc HNH-REGLAGES (aucun réglage HNH : VODKA tel quel)",
+                            lbO != null && !lbO.DeLaReleaseVodka && lbTexte == Setup.SansBlocHnh(lbNotre) && !lbTexte.Contains("HNH-REGLAGES") && !lbTexte.Contains("LARP_HNH_") && (lbNotre.Contains("HNH-REGLAGES") || lbTexte == lbNotre),
+                            lbO != null ? lbTexte.Length + " caractères (le nôtre : " + lbNotre.Length + ")" : "absent");
+                        Verif("« VODKA » : sans vodka-launcher.exe, linux, scripts ni runtime Visual C++ ; ses runtimes de tiers à leur source officielle",
+                            !mv.Fichiers.Any(f => f.Chemin.EndsWith("vodka-launcher.exe", StringComparison.OrdinalIgnoreCase) || f.Chemin.StartsWith("VODKA/linux/", StringComparison.OrdinalIgnoreCase)
+                                || f.Chemin.StartsWith("VODKA/scripts/", StringComparison.OrdinalIgnoreCase) || Classement.EstRuntimeVc(Path.GetFileName(f.Chemin)))
+                            && mv.Fichiers.Where(f => f.Chemin.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).All(f => f.EstOfficiel && !f.DeLaReleaseVodka && f.Signataire != null),
+                            mv.Fichiers.Count + " fichiers ; laissés : " + bo.Laisses.Count(x => x.StartsWith("release officielle", StringComparison.Ordinal)));
+                        Paragraphe7(mv, texteV, false, Path.Combine(vodkaOff, "vodka.exe"));
+                        // Un fichier de la release modifié d'un octet : « VODKA » n'est pas fait.
+                        string fauxOff = Path.Combine(d, "release-modifiee");
+                        if (Directory.Exists(fauxOff)) Directory.Delete(fauxOff, true);
+                        Directory.CreateDirectory(fauxOff);
+                        foreach (string f in Directory.GetFiles(vodkaOff, "*", SearchOption.AllDirectories))
+                        {
+                            string rel = f.Substring(vodkaOff.Length + 1);
+                            if (rel.StartsWith("shader-replace", StringComparison.OrdinalIgnoreCase) || rel.StartsWith("linux", StringComparison.OrdinalIgnoreCase) || rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(fauxOff, rel)));
+                            File.Copy(f, Path.Combine(fauxOff, rel));
+                        }
+                        // (Pas d'exe factice : le vodka.exe manque, c'est le premier refus attendu.)
+                        BilanSetup bf = Setup.Preparer(new OptionsSetup { Vodka = vodka, Sortie = Path.Combine(d, "pack-p7-faux"), Version = Version, Signer = o => Signatures.Signer(o, cleSignature),
+                            DossierJeu = jeuReel.Length > 0 ? jeuReel : null, SansZip = true, VodkaOfficiel = fauxOff }, CancellationToken.None);
+                        Verif("une release « officielle » sans le vodka.exe officiel : refusée, rien n'est publié", !bf.Reussi && bf.Message.Contains("vodka.exe de la release officielle"), bf.Message);
                     }
                 }
 
@@ -460,8 +581,7 @@ namespace Hnh
                         string dv = Path.Combine(vodkaRef, "VODKA");
                         string[] racineOk = { "vodka.exe", "launch-banc.ps1", "readme.md", "changelog.md", "license" };
                         string[] dossiersOk = { "shader-replace", "licenses", "d3d12", "dlss", "fsr", "xess", "streamline" };
-                        var attendus = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Appli.NomExe, "outil/vodka/SOURCES.txt", "outil/vodka/VODKA/licenses/VCRUNTIME-NOTICE.txt" };
-                        foreach (string n in InstallUnClic.RuntimeVodka) attendus.Add("outil/vodka/VODKA/" + n);
+                        var attendus = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Appli.NomExe, "outil/vodka/SOURCES.txt" };
                         foreach (string f in Directory.GetFiles(dv, "*", SearchOption.AllDirectories))
                         {
                             string rel = f.Substring(dv.Length + 1).Replace('\\', '/');
@@ -477,16 +597,18 @@ namespace Hnh
                         bool donnees = publies.Any(p => p.IndexOf("/data/", StringComparison.OrdinalIgnoreCase) >= 0 || p.IndexOf("/cache/", StringComparison.OrdinalIgnoreCase) >= 0
                             || p.IndexOf("/logs/", StringComparison.OrdinalIgnoreCase) >= 0 || p.IndexOf("game-dir", StringComparison.OrdinalIgnoreCase) >= 0 || p.IndexOf("settings.ini", StringComparison.OrdinalIgnoreCase) >= 0
                             || p.EndsWith("vodka-launcher.exe", StringComparison.OrdinalIgnoreCase) || p.EndsWith("bindings.ini", StringComparison.OrdinalIgnoreCase));
-                        Verif("exactement le launcher, le dossier VODKA (sans vodka-launcher.exe, bindings.ini ni scripts), les licences des runtimes (D3D12, DLSS, FSR) et le runtime Visual C++ ; aucune donnée personnelle (ni data, ni cache, ni logs, ni game-dir.txt)",
+                        Verif("exactement le launcher, le dossier VODKA (sans vodka-launcher.exe, bindings.ini ni scripts) et les licences des runtimes (D3D12, DLSS, FSR), sans runtime Visual C++ (paragraphe 7) ; aucune donnée personnelle (ni data, ni cache, ni logs, ni game-dir.txt)",
                             enTrop.Count == 0 && manquent.Count == 0 && !donnees && licences.Count >= 3,
                             br.M.Fichiers.Count + " fichiers, " + Hnh.Texte.Taille(br.M.TailleTotale) + " ; licences : " + string.Join(", ", licences.Select(Path.GetFileName))
                             + (enTrop.Count > 0 ? " ; en trop : " + string.Join(", ", enTrop.Take(3)) : "") + (manquent.Count > 0 ? " ; manquent : " + string.Join(", ", manquent.Take(3)) : ""));
                         FichierPublie exeR = br.M.Chercher("outil/vodka/VODKA/vodka.exe"), lb = br.M.Chercher("outil/vodka/VODKA/launch-banc.ps1"), so = br.M.Chercher("outil/vodka/SOURCES.txt");
                         string dossierR = Path.Combine(br.Dossier, InstallUnClic.DossierPaquet, Version);
                         string sourcesR = so != null && File.Exists(Path.Combine(dossierR, so.Sha256)) ? File.ReadAllText(Path.Combine(dossierR, so.Sha256), Encoding.UTF8) : "";
-                        Verif("vodka.exe et launch-banc.ps1 : ceux du paquet, octet pour octet ; SOURCES.txt dit « tel que publié » ; base « VODKA 0.6.3 (tel que publié) »",
+                        string baseR = Vodka.NomVodka(Vodka.VersionDe(vodkaRef)) + " (tel que publié)";
+                        Verif("vodka.exe et launch-banc.ps1 : ceux du paquet, octet pour octet ; SOURCES.txt dit « tel que publié » ; base « " + baseR + " » (version lue dans le paquet)",
                             exeR != null && exeR.Sha256 == Sha(Path.Combine(dv, "vodka.exe")) && lb != null && lb.Sha256 == Sha(Path.Combine(dv, "launch-banc.ps1"))
-                            && sourcesR.Contains("tel que publie") && br.M.Base == "VODKA 0.6.3 (tel que publié)", br.M.Base + " ; " + (sourcesR.Length > 0 ? sourcesR.Substring(0, Math.Min(60, sourcesR.Length)) : "SOURCES.txt non lu"));
+                            && sourcesR.Contains("tel que publie") && br.M.Base == baseR, br.M.Base + " ; " + (sourcesR.Length > 0 ? sourcesR.Substring(0, Math.Min(60, sourcesR.Length)) : "SOURCES.txt non lu"));
+                        Paragraphe7(br.M, File.ReadAllText(Path.Combine(dossierR, ManifestePublication.NomFichier), Encoding.UTF8), false, Path.Combine(dv, "vodka.exe"));
                         // (1.6.1) « VODKA » : un second manifeste signé dans la même publication, le dossier VODKA tel que publié, dans
                         // sa propre racine (VODKA/…, SOURCES.txt), sans le launcher ; ses contenus sont ceux de HNH build.
                         ManifestePublication mv = br.MVodka;
@@ -590,7 +712,7 @@ namespace Hnh
                     Verif("console affichée : « series-x » (launch-banc.ps1 d'origine, qui ne lit pas hnh-pc.ini) ; « series-s » avec un script qui le lit ; valeurs fausses laissées",
                         consoleScript == "series-x" && consoleProfil == "series-s" && consoleFausse == "series-x" && filsFaux == null && consoleLue == null,
                         consoleScript + " / " + consoleProfil + " / " + consoleFausse + " / " + (filsFaux ?? "-") + " / " + (consoleLue ?? "-"));
-                    Verif("runtime Visual C++ à côté de vodka.exe, et l'Agility SDK", InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(destA, "outil", "vodka", "VODKA", n))) && r2.Prerequis.Any(x => x.Contains("Visual C++")) && r2.Prerequis.Any(x => x.Contains("Agility")),
+                    Verif("paragraphe 7 : aucun runtime Visual C++ posé à côté de vodka.exe ; celui de Windows est contrôlé ; l'Agility SDK est là", !InstallUnClic.RuntimeVodka.Any(n => File.Exists(Path.Combine(destA, "outil", "vodka", "VODKA", n))) && r2.Prerequis.Any(x => x.Contains("Visual C++")) && r2.Prerequis.Any(x => x.Contains("Agility")),
                         string.Join(" ; ", r2.Prerequis));
                 }
                 string lnkB = Path.Combine(bureau, InstallUnClic.NomRaccourci), lnkM = Path.Combine(menu, InstallUnClic.NomRaccourci);
@@ -642,20 +764,32 @@ namespace Hnh
                 if (paquet != null)
                 {
                     string vodkaA = Path.Combine(destA, "outil", "vodka", "VODKA");
-                    foreach (string n in InstallUnClic.RuntimeVodka) File.Move(Path.Combine(vodkaA, n), Path.Combine(vodkaA, n + ".essai"));
+                    // (1.7.0, paragraphe 7) Plus de DLL à côté de VODKA : le runtime de Windows, au moins la version de l'éditeur de
+                    // liens de vodka.exe (14.44 au moins) ; s'il manque, le lien officiel de Microsoft, ouvert sur un clic seulement.
+                    Version minVc = InstallUnClic.VcMinimum(Path.Combine(vodkaA, "vodka.exe"));
                     List<string> manques;
+                    bool vcManque;
                     InstallUnClic.RuntimeVcEssai = () => new Version(14, 29, 30133);
-                    InstallUnClic.Prerequis(destA, out manques);
-                    bool vieux = manques.Any(x => x.Contains("Visual C++") && x.Contains("14.29"));
-                    // (m2, revue A : le message renvoie vers le PC qui partage, plus vers un HNH-Setup.zip qui n'est pas publié.)
+                    InstallUnClic.Prerequis(destA, out manques, out vcManque);
+                    bool vieux = vcManque && manques.Any(x => x.Contains("Visual C++") && x.Contains("14.29") && x.Contains(minVc.Major + "." + minVc.Minor));
                     string texteVieux = string.Join(" ; ", manques);
-                    bool sansZip = manques.Count > 0 && manques.All(x => !x.Contains("HNH-Setup.zip") && !x.Contains("recopie le pack") && x.Contains("préviens la personne du PC qui partage"));
-                    InstallUnClic.RuntimeVcEssai = () => new Version(14, 44, 35112);
-                    List<string> bons = InstallUnClic.Prerequis(destA, out manques);
-                    bool recent = manques.Count == 0 && bons.Any(x => x.Contains("14.44.35112 de Windows"));
+                    bool sansZip = manques.Count > 0 && manques.All(x => !x.Contains("HNH-Setup.zip") && !x.Contains("recopie le pack"));
+                    InstallUnClic.RuntimeVcEssai = () => null;
+                    InstallUnClic.Prerequis(destA, out manques, out vcManque);
+                    bool absent = vcManque && manques.Any(x => x.Contains("absent de ce PC"));
+                    InstallUnClic.RuntimeVcEssai = () => new Version(minVc.Major, minVc.Minor, 35112);
+                    List<string> bons = InstallUnClic.Prerequis(destA, out manques, out vcManque);
+                    bool recent = manques.Count == 0 && !vcManque && bons.Any(x => x.Contains(minVc.Major + "." + minVc.Minor + ".35112 de Windows"));
                     InstallUnClic.RuntimeVcEssai = null;
-                    foreach (string n in InstallUnClic.RuntimeVodka) File.Move(Path.Combine(vodkaA, n + ".essai"), Path.Combine(vodkaA, n));
-                    Verif("sans les DLL à côté de VODKA : runtime de Windows 14.29 refusé (le message renvoie vers le PC qui partage, pas vers un HNH-Setup.zip), 14.44 accepté", vieux && sansZip && recent, texteVieux);
+                    Verif("sans DLL à côté de VODKA : runtime de Windows 14.29 refusé, absent refusé (avec le bouton du lien de Microsoft), " + minVc.Major + "." + minVc.Minor + " accepté (éditeur de liens de vodka.exe)", vieux && absent && sansZip && recent, texteVieux);
+                    // L'installation elle-même : refusée à l'étape 5 avec le conseil du lien officiel, sans rien télécharger.
+                    InstallUnClic.RuntimeVcEssai = () => null;
+                    ResultatInstallation rVc = Installer(options(jeuEssai, destA), CancellationToken.None);
+                    InstallUnClic.RuntimeVcEssai = null;
+                    Verif("runtime Visual C++ absent : l'installation s'arrête à l'étape 5, le conseil nomme le bouton du lien officiel de Microsoft (rien n'est téléchargé par le launcher)",
+                        !rVc.Reussi && rVc.Etape == 5 && rVc.RuntimeVcManque && rVc.Conseil == InstallUnClic.ConseilVc && InstallUnClic.LienVcRedist.StartsWith("https://aka.ms/", StringComparison.Ordinal), rVc.Message + " | " + rVc.Conseil);
+                    ResultatInstallation rVc2 = Installer(options(jeuEssai, destA), CancellationToken.None);
+                    Verif("runtime installé (celui de ce PC) : « Réessayer » finit l'installation", rVc2.Reussi && !rVc2.RuntimeVcManque, rVc2.Message);
                 }
 
                 // ---------- Installation depuis une archive .zip, coupée puis reprise ----------

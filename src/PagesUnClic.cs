@@ -315,6 +315,8 @@ namespace Hnh
                 {
                     pc.Children.Add(Ui.Txt(r.Message, 14.5, couleur).Marge(Ui.Retrait, 4, 0, 4));
                     if (r.Conseil.Length > 0) pc.Children.Add(Ui.Txt(r.Conseil, 14.5).Marge(Ui.Retrait, 0, 0, 8));
+                    // (1.7.0) Le runtime Visual C++ manque : son lien officiel, ouvert seulement sur ce clic (l'accord de la personne).
+                    if (r.RuntimeVcManque) pc.Children.Add(Ui.Rangee(Ui.Bouton(InstallUnClic.BoutonVc, () => Ouvrir(InstallUnClic.LienVcRedist), "Principal", !E.Occupe)).Marge(Ui.Retrait, 0, 0, 8));
                     pc.Children.Add(Ui.Rangee(
                         r.CarteRefusee
                             ? Ui.Bouton("Installer quand même", () => Agir(() => InstallerLeJeu(unClic.Choisi, malgreCarte: true)), null, !E.Occupe)

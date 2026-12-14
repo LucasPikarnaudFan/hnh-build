@@ -904,9 +904,12 @@ namespace Hnh
                 Fatal(b, Echec(ErreurBuild.JetonRefuse, "GitHub ne reconnaît plus la connexion de ce PC : reconnecte-toi une fois.", e.Nom + " : " + x.Message), tour);
                 return;
             }
-            Fatal(b, Echec(ErreurBuild.Autre, e.Route == RouteBuild.Officiel ? "Un runtime ne se télécharge pas depuis sa source officielle : réessaie plus tard."
+            // (1.7.0) Un fichier officiel de VODKA vient de la release de son auteur : la phrase le dit.
+            Fatal(b, Echec(ErreurBuild.Autre, e.Route == RouteBuild.Officiel ? (SourcesOfficielles.EstVodka(e.Url) ? TexteReleaseVodka : "Un runtime ne se télécharge pas depuis sa source officielle : réessaie plus tard.")
                 : "Un fichier du build ne se télécharge pas : réessaie plus tard.", e.Nom + " : " + x.Message), tour);
         }
+
+        public const string TexteReleaseVodka = "Un fichier de VODKA ne se télécharge pas depuis la release officielle de VODKA : réessaie plus tard.";
 
         // Une erreur qui vient de la source (et pas de l'écriture sur ce PC).
         static bool DeLaSource(Exception x)

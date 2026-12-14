@@ -13,6 +13,10 @@
 //    absente va à la fin (fonction upsert_ini_key) ; le reste du fichier reste tel quel.
 // Les touches d'origine sont le texte de VODKA (DEFAULT_BINDINGS_INI), repris tel quel ; comme le
 // lanceur de VODKA (bindings.rs, reset), « Touches d'origine » garde la ligne Enabled.
+// (1.7.0) VODKA 0.7.1 a cinq lignes de plus dans ce texte (AutoPadLayout = 1, Horn = N, AircraftPitchForward = Shift,
+// AircraftPitchBack = Ctrl, AircraftGear = G) et quatre actions de plus : le texte et la liste suivent la version de VODKA
+// des paquets (Vodka.VersionDe). La 0.6.3 laisse de côté une clé qu'elle ne connaît pas (« ignoring unknown key ») : le
+// fichier commun peut porter les lignes de la 0.7.1 sans gêner une 0.6.3.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -80,6 +84,69 @@ namespace Hnh
             "LookLeft = J\n" +
             "LookRight = L\n";
 
+        // (1.7.0) Le texte d'origine de VODKA 0.7.1, à l'octet près (fins de ligne LF) : DEFAULT_BINDINGS_INI du même
+        // fichier mnk.rs, dans le code source de la 0.7.1 (même licence, mêmes auteurs).
+        public const string TexteOrigine071 =
+            "# Save to reload bindings while playing, or use F10 -> Controls.\n" +
+            "# Restart to change Enabled, NativeAim, MenuMouse or prompt icons.\n" +
+            "# Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center, [/] = AimSensitivity\n" +
+            "Sensitivity = 0.135\n" +
+            "NativeAim = 1\n" +
+            "AimSensitivity = 0.0015\n" +
+            "InvertY = 0\n" +
+            "MenuMouse = 1\n" +
+            "Prompts = auto\n" +
+            "# Set to 0 when your on-foot bindings already match the game controller layout.\n" +
+            "AutoPadLayout = 1\n" +
+            "KeyboardDriving = 1\n" +
+            "VehicleAutoCenter = auto\n" +
+            "NativeActions = 1\n" +
+            "WheelWeaponSwitch = 1\n" +
+            "Headlights = H\n" +
+            "QuickThrow = G\n" +
+            "SwitchShoulder = X\n" +
+            "Dive = Ctrl\n" +
+            "VehicleAim = Mouse2\n" +
+            "Horn = N\n" +
+            "Handbrake = Space\n" +
+            "AircraftYawLeft = Q\n" +
+            "AircraftYawRight = E\n" +
+            "AircraftPitchForward = Shift\n" +
+            "AircraftPitchBack = Ctrl\n" +
+            "AircraftGear = G\n" +
+            "Focus = CapsLock, Mouse4\n" +
+            "RightStickMouse = Alt\n" +
+            "MoveUp = W\n" +
+            "MoveDown = S\n" +
+            "MoveLeft = A\n" +
+            "MoveRight = D\n" +
+            "Sprint = none\n" +
+            "SprintMode = tap\n" +
+            "RT = Mouse1\n" +
+            "LT = Mouse2\n" +
+            "A = Shift, Enter\n" +
+            "B = R, Backspace\n" +
+            "X = Space, X\n" +
+            "Y = F\n" +
+            "LB = Tab\n" +
+            "RB = Q, Mouse5\n" +
+            "LS = Ctrl\n" +
+            "RS = C, Mouse3\n" +
+            "Menu = Esc\n" +
+            "View = V\n" +
+            "DpadUp = Up\n" +
+            "DpadDown = Down\n" +
+            "DpadLeft = Left\n" +
+            "DpadRight = E, Right\n" +
+            "LookUp = I\n" +
+            "LookDown = K\n" +
+            "LookLeft = J\n" +
+            "LookRight = L\n";
+
+        // (1.7.0) Les touches d'origine de cette version de VODKA (« » ou plus ancienne que la 0.7 : celles de la 0.6.3).
+        public static bool Version07(string versionVodka) { return !string.IsNullOrEmpty(versionVodka) && Appli.Comparer(versionVodka, "0.7.0") >= 0; }
+        public static string TexteOrigineDe(string versionVodka) { return Version07(versionVodka) ? TexteOrigine071 : TexteOrigine; }
+
         public sealed class Action
         {
             public string Cle, Libelle, Role, Groupe;
@@ -117,6 +184,11 @@ namespace Hnh
             new[] { "VehicleAim", "Viser depuis un véhicule", "En voiture ou en bateau, sans freiner.", "Véhicules", "1", "vehicle_aim" },
             new[] { "AircraftYawLeft", "Palonnier gauche", "En avion.", "Véhicules", "1", "aircraft_yaw_left|YawLeft" },
             new[] { "AircraftYawRight", "Palonnier droit", "En avion.", "Véhicules", "1", "aircraft_yaw_right|YawRight" },
+            // (1.7.0) Les actions de VODKA 0.7.1 (la 7e colonne : la première version de VODKA qui les connaît).
+            new[] { "Horn", "Klaxon", "Au volant (VODKA 0.7.1 : Ctrl et Maj servent à se pencher).", "Véhicules", "1", "", "0.7.0" },
+            new[] { "AircraftPitchForward", "Piquer (nez vers le bas)", "En avion. Les deux directions liées : avancer et reculer servent aux gaz.", "Véhicules", "", "", "0.7.0" },
+            new[] { "AircraftPitchBack", "Cabrer (nez vers le haut)", "En avion. Sans touche pour l'une des deux : avancer et reculer refont piquer et cabrer.", "Véhicules", "", "", "0.7.0" },
+            new[] { "AircraftGear", "Train d'atterrissage", "En avion : sortir ou rentrer le train (passe avant le lancer rapide).", "Véhicules", "1", "aircraft_gear|LandingGear", "0.7.0" },
             new[] { "View", "Caméra, carte", "Changer de caméra ; la carte en avion (bouton Vue).", "Caméra et menus", "", "" },
             new[] { "RS", "Regarder derrière", "Regarder derrière soi (clic du stick droit).", "Caméra et menus", "", "" },
             new[] { "Focus", "Concentration", "Les deux sticks enfoncés à la fois.", "Caméra et menus", "", "" },
@@ -135,23 +207,30 @@ namespace Hnh
         public static readonly string[] Groupes = { "Se déplacer", "Combat", "Véhicules", "Caméra et menus", "Mini-jeux" };
 
         public readonly string Chemin;
+        public readonly string VersionVodka;      // (1.7.0) celle des paquets qui lisent ce fichier (« » : la 0.6.3)
+        public readonly string Origine;           // (1.7.0) le texte d'origine de cette version (TexteOrigineDe)
         public readonly List<Action> Actions = new List<Action>();
         readonly List<string> lignes = new List<string>();
         string fin = "\n";
         public bool Existe;
         public string Erreur = "";
 
-        public TouchesVodka(string chemin)
+        public TouchesVodka(string chemin) : this(chemin, "") { }
+
+        public TouchesVodka(string chemin, string versionVodka)
         {
             Chemin = chemin;
-            var origine = Lignes(TexteOrigine);
+            VersionVodka = versionVodka ?? "";
+            Origine = TexteOrigineDe(VersionVodka);
+            var origine = Lignes(Origine);
             foreach (string[] l in Liste)
             {
+                if (l.Length > 6 && (VersionVodka.Length == 0 || Appli.Comparer(VersionVodka, l[6]) < 0)) continue;
                 var a = new Action { Cle = l[0], Libelle = l[1], Role = l[2], Groupe = l[3], Unique = l[4] == "1", Alias = l[5].Length > 0 ? l[5].Split('|') : new string[0] };
                 a.Origine = JetonsDe(Valeur(origine, a));
                 Actions.Add(a);
             }
-            string texte = TexteOrigine;
+            string texte = Origine;
             Existe = File.Exists(chemin);
             if (Existe)
             {
@@ -265,7 +344,7 @@ namespace Hnh
                 if (code.Length > 0 && egal >= 0 && string.Equals(code.Substring(0, egal).Trim(), "Enabled", StringComparison.OrdinalIgnoreCase)) enabled = code.Substring(egal + 1).Trim();
             }
             lignes.Clear();
-            lignes.AddRange(Lignes(TexteOrigine));
+            lignes.AddRange(Lignes(Origine));
             if (enabled != null && Flag(enabled) == false) lignes.Insert(3, "Enabled = 0");
             fin = "\n";
             foreach (Action a in Actions) { a.Jetons = new List<string>(a.Origine); a.DuFichier = true; }
@@ -283,7 +362,7 @@ namespace Hnh
 
         public string Texte() { return string.Join(fin, lignes) + fin; }
 
-        public bool EstLOrigine() { return Texte() == TexteOrigine; }
+        public bool EstLOrigine() { return Texte() == Origine; }
 
         static readonly HashSet<string> sauves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

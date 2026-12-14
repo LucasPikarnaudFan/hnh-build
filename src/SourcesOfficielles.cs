@@ -10,6 +10,11 @@
 // Les adresses et les empreintes sont celles du get-runtimes.ps1 de VODKA 0.6.3 (lu, jamais exécuté) ; les tailles
 // et les signataires sont lus sur les fichiers de outil\hnh-vodka\VODKA (13 déc. 2026, empreintes identiques).
 // Rien n'est téléchargé à la compilation ni aux essais : les essais servent ces fichiers depuis un faux GitHub local.
+//
+// (1.7.0, mission du 14 déc., paragraphe 7) Une origine de plus : les releases GitHub de VODKA (skuza), d'où viennent ses
+// fichiers officiels (vodka-win64.zip : son vodka.exe, ses shader-replace, ses textes), jamais réhébergés chez nous. VODKA ne
+// signe pas ses programmes (Authenticode) : pour cette origine seulement, un programme est admis sans signataire ; la
+// garantie est l'empreinte de l'archive et celle du fichier, fixées dans le manifeste signé (comme pour nos contenus).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -64,8 +69,13 @@ namespace Hnh
         {
             new OrigineOfficielle { Prefixe = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/", Editeur = "Microsoft (NuGet, Agility SDK)", Signataire = Microsoft },
             new OrigineOfficielle { Prefixe = "https://github.com/NVIDIA/DLSS/", Editeur = "NVIDIA (dépôt GitHub de DLSS)", Signataire = Nvidia },
-            new OrigineOfficielle { Prefixe = "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/", Editeur = "AMD (dépôt GitHub de FidelityFX)", Signataire = Amd }
+            new OrigineOfficielle { Prefixe = "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/", Editeur = "AMD (dépôt GitHub de FidelityFX)", Signataire = Amd },
+            new OrigineOfficielle { Prefixe = PrefixeVodka, Editeur = "VODKA (releases GitHub de son auteur)", Signataire = null }
         };
+
+        // (1.7.0) Les releases officielles de VODKA : l'adresse de vodka-win64.zip commence ainsi.
+        public const string PrefixeVodka = "https://github.com/skuza-oss/vodka/releases/download/";
+        public static bool EstVodka(string url) { return url != null && url.StartsWith(PrefixeVodka, StringComparison.Ordinal); }
 
         // Les signataires qu'un manifeste peut demander (runtimes officiels, et runtime Visual C++ réhébergé).
         public static readonly string[] Signataires = { Microsoft, Nvidia, Amd };
@@ -128,13 +138,16 @@ namespace Hnh
             if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out u)) return "adresse officielle absente ou illisible";
             if (u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort || u.UserInfo.Length > 0 || u.Query.Length > 0 || u.Fragment.Length > 0) return "adresse officielle refusée (https seulement, sans identifiants ni paramètres)";
             OrigineOfficielle o = Origine(url);
-            if (o == null) return "adresse hors des sources officielles connues (NuGet de Microsoft, dépôts GitHub de NVIDIA et d'AMD)";
+            if (o == null) return "adresse hors des sources officielles connues (NuGet de Microsoft, dépôts GitHub de NVIDIA et d'AMD, releases de VODKA)";
             if (url.IndexOf("/../", StringComparison.Ordinal) >= 0 || url.IndexOf("/./", StringComparison.Ordinal) >= 0 || url.IndexOf('\\') >= 0 || url.IndexOf('%') >= 0) return "adresse officielle refusée (chemin relatif ou caractère encodé)";
             if ((dans == null) != (sha256Archive == null)) return "« dans » et « sha256_archive » vont ensemble";
             if (dans != null && !EntreeLisible(dans)) return "entrée d'archive illisible : « " + dans + " »";
             if (sha256Archive != null && (!Manifeste.ShaValide(sha256Archive) || sha256Archive != sha256Archive.ToLowerInvariant())) return "empreinte d'archive illisible";
+            if (signataire != null && o.Signataire == null) return "signataire « " + signataire + " » demandé, mais " + o.Editeur + " ne signe pas ses programmes";
             if (signataire != null && signataire != o.Signataire) return "signataire « " + signataire + " » au lieu de « " + o.Signataire + " » pour " + o.Editeur;
-            if (signataire == null && EstUnProgramme(chemin)) return "programme d'une source officielle sans signataire Authenticode attendu";
+            // (1.7.0) Sauf pour VODKA, qui ne signe pas : son archive et ses fichiers sont tenus par leurs empreintes.
+            if (signataire == null && o.Signataire != null && EstUnProgramme(chemin)) return "programme d'une source officielle sans signataire Authenticode attendu";
+            if (o.Signataire == null && (dans == null || sha256Archive == null)) return "un fichier de " + o.Editeur + " vient de son archive officielle (« dans » et « sha256_archive »)";
             return null;
         }
 

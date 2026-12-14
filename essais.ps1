@@ -71,7 +71,12 @@ param(
     [string]$Branche = '',
     [string]$AvecTravail = '',
     [string]$DonneesCopie = 'D:\HNH-essais-copie',
-    [switch]$CopieRapide
+    [switch]$CopieRapide,
+    # (1.7.0) Notre build sur VODKA 0.7.1 (le paquet prepare pour la release), le paquet de VODKA 0.7.1 tel que publie
+    # (comme outil\vodka071-tel-quel) et la release officielle de VODKA 0.7.1 extraite : lus seulement, jamais lances.
+    [string]$Vodka071 = 'D:\HNH-essais\launcher-1.7.0\paquet-hnh-071',
+    [string]$Reference071 = 'D:\HNH-essais\launcher-1.7.0\reference-071',
+    [string]$VodkaOfficiel = 'D:\HNH-essais\launcher-1.7.0\vodka-officiel-0.7.1\extrait'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -822,11 +827,17 @@ function Etape-Installation {
     # (Le vrai jeu : sa liste et son fichier de configuration sont lus, rien d'autre ; notre build : copie dans le pack d'essai.)
     $jeuReel = Join-Path $Modele 'jeu'
     if (Test-Path -LiteralPath (Join-Path $jeuReel 'MicrosoftGame.Config')) { $arguments += ' --jeu-reel "' + $jeuReel + '"' }
-    $vodkaReel = Join-Path $Modele 'outil\hnh-vodka'
+    # (1.7.0 : les paquets de la 0.7.1 ; la liste des fichiers officiels de VODKA du launcher est celle de la 0.7.1, un paquet de
+    # la 0.6.3 n'est plus publiable. Sans eux, ceux d'avant, et les controles le disent.)
+    $vodkaReel = $Vodka071
+    if (-not (Test-Path -LiteralPath (Join-Path $vodkaReel 'VODKA\vodka.exe'))) { $vodkaReel = Join-Path $Modele 'outil\hnh-vodka' }
     if (Test-Path -LiteralPath (Join-Path $vodkaReel 'VODKA\vodka.exe')) { $arguments += ' --vodka-reel "' + $vodkaReel + '"' }
     # (Le paquet de VODKA tel que publie, que joue "GTA 6" : lu seulement, pour la publication des autres PC, D7.)
-    $vodkaReference = Join-Path $Modele 'references-copie\vodka-0.6.3'
+    $vodkaReference = $Reference071
+    if (-not (Test-Path -LiteralPath (Join-Path $vodkaReference 'VODKA\vodka.exe'))) { $vodkaReference = Join-Path $Modele 'references-copie\vodka-0.6.3' }
     if (Test-Path -LiteralPath (Join-Path $vodkaReference 'VODKA\vodka.exe')) { $arguments += ' --vodka-reference "' + $vodkaReference + '"' }
+    # (1.7.0, paragraphe 7 : "VODKA" fait depuis la release officielle extraite.)
+    if (Test-Path -LiteralPath (Join-Path $VodkaOfficiel 'vodka.exe')) { $arguments += ' --vodka-officiel "' + $VodkaOfficiel + '"' }
     $cleAvant = Test-CleWindows
     $avant = Get-Instantane
     $code = Start-Cache $exe $arguments 1800
@@ -974,6 +985,12 @@ function New-CopieVodka {
     if (Test-Path -LiteralPath $jouer) {
         New-Item -ItemType Directory -Path (Join-Path $c 'references-copie\banc-larp131') -Force | Out-Null
         Copy-Item -LiteralPath $jouer -Destination (Join-Path $c 'references-copie\banc-larp131\jouer.ps1')
+        # (1.7.0) Si le banc lance "vodka" depuis un dossier hors de references-copie (installer-vodka071.ps1 : un chemin
+        # entier), la copie le remet sur la copie de references-copie\vodka-0.6.3 : l'essai ne lit rien hors de son dossier.
+        $copieJouer = Join-Path $c 'references-copie\banc-larp131\jouer.ps1'
+        $texteJouer = [System.IO.File]::ReadAllText($copieJouer)
+        $hermetique = [regex]::Replace($texteJouer, "(?m)^(\s*'vodka'\s*\{\s*\`$racine\s*=\s*)'[^']+'", '${1}Join-Path $copie ''vodka-0.6.3''')
+        if ($hermetique -ne $texteJouer) { [System.IO.File]::WriteAllText($copieJouer, $hermetique, (New-Object System.Text.UTF8Encoding($false))) }
     }
     New-Item -ItemType Directory -Path (Join-Path $c 'outil') -Force | Out-Null
     foreach ($f in 'victory.exe', 'version-hnh.txt') {

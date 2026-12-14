@@ -213,9 +213,11 @@ namespace Hnh
             // (Les valeurs vont dans une liste « a=b,c=d » entre guillemets, relue par launch-banc.ps1.)
             var r = new List<string>();
             PaquetVodka c = e.Commun;
-            if (c != null && !Memes(c.Dossier, p.Dossier))
+            // (1.7.0) La partie et les touches du dossier commun (D1 ; c.Donnees : sur le PC principal, references-copie\vodka-0.6.3
+            // même quand « vodka » lance un autre programme), dès qu'elles ne sont pas celles du programme lancé.
+            if (c != null && !Memes(c.Donnees, p.Dossier))
             {
-                r.Add("LARP_DATA_DIR=" + Path.Combine(c.Dossier, "data"));
+                r.Add("LARP_DATA_DIR=" + Path.Combine(c.Donnees, "data"));
                 r.Add("LARP_MNK_BINDINGS=" + c.Touches);
                 if (Regex.IsMatch(taille ?? "", @"^\d{3,5}x\d{3,5}$")) r.Add("LARP_RESOLUTION=" + taille);
             }

@@ -54,6 +54,11 @@
 #   -UrlEssai file:///<depot nu>   ESSAIS SEULEMENT (essai-publier.ps1) : un depot local a la place de GitHub,
 #                      avec -Gh (un faux gh, jamais le vrai) et -GhConfig (un dossier d'essai) ; sans -AutresPC
 #                      ni -Sources
+#   (1.7.0, mission du 14 dec., paragraphe 7) La release ne porte que nos fichiers : les fichiers officiels de VODKA
+#   viennent de la release de son auteur (entrees "vodka_url" du manifeste : jamais envoyees), le runtime Visual C++
+#   n'est plus publie. -ReleaseVodka <vodka-win64.zip officiel> : l'audit reconnait ses fichiers (et bloque toute copie
+#   dans la release, hors texte de la GPL et notices) ; -VodkaOfficiel <dossier> : la release officielle extraite, dont
+#   se fait le build "VODKA" quand ce script prepare la publication ; -Regle33 : comme la 1.6.1 (retour arriere).
 # Sans -GitHub : compile, fait l'instantane (ref locale refs/hnh/instantane/v<version>) et les audits, rien ne sort.
 # Pour reprendre une publication arretee : la meme commande (la publication deja faite pour cet exe est reprise).
 # Refuse si un jeu ou le banc tourne. Codes de sortie : 0 fait (ou simule, ou deja publie), 1 erreur ou refus.
@@ -71,7 +76,10 @@ param(
     [string]$Gh = 'C:\GTA6-PC\outil\gh\bin\gh.exe',
     [string]$GhConfig = 'C:\GTA6-PC\outil\gh\config',
     [string]$Publication = '',
-    [string]$Sources = ''
+    [string]$Sources = '',
+    [string]$ReleaseVodka = '',
+    [string]$VodkaOfficiel = '',
+    [switch]$Regle33
 )
 $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
@@ -217,7 +225,13 @@ function Lire-Manifeste([string]$dossier) {
     if (-not (Test-Path -LiteralPath $f)) { return $null }
     try { return ([IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { Arreter ("manifeste illisible : $f : " + $_.Exception.Message) }
 }
-function Source-De($f) { if ($f.PSObject.Properties['source'] -and $f.source) { return [string]$f.source }; return 'depot' }
+# (1.7.0) Une entree "vodka_url" (fichier officiel de VODKA, ecrit sans "source" pour les launchers 1.6.x) vient de la
+# release de son auteur : "officiel", jamais envoyee.
+function Source-De($f) {
+    if ($f.PSObject.Properties['vodka_url'] -and $f.vodka_url) { return 'officiel' }
+    if ($f.PSObject.Properties['source'] -and $f.source) { return [string]$f.source }
+    return 'depot'
+}
 function Launcher-De($m) { return (@(@($m.fichiers) | Where-Object { [string]$_.chemin -eq 'HNH Launcher.exe' }) | Select-Object -First 1) }
 
 # (1.6.0) La publication deja faite pour cet exe (son launcher a cette empreinte) : '' s'il n'y en a pas. Un passage
@@ -284,6 +298,8 @@ function Plan-Publication([string]$exeArg, [string]$tempArg, [string]$resultatAr
     $precedente = @($existants | Sort-Object { Ordre-Publication $_ }) | Select-Object -Last 1
     $a = @('--preparer-setup', $tempArg, '--vodka', $Paquet, '--version', $nom, '--cle-windows', '--sans-zip', '--exe-launcher', $exeArg, '--licences', $Licences, '--resultat', $resultatArg)
     if ($precedente) { $a += @('--precedente', $precedente) }
+    if ($VodkaOfficiel) { $a += @('--vodka-officiel', $VodkaOfficiel) }
+    if ($Regle33) { $a += @('--regle-33') }
     $jeu = Join-Path $Racine 'jeu'
     if (Test-Path -LiteralPath (Join-Path $jeu 'MicrosoftGame.Config')) { $a += @('--jeu', $jeu) }
     return [pscustomobject]@{ Arguments = $a; Nom = $nom; Precedente = $precedente; Publications = $pubs }
@@ -632,6 +648,12 @@ if ($pubGitHub) {
     $gpl = @(@($mGh.fichiers) | Where-Object { (Source-De $_) -eq 'depot' -and [string]$_.chemin -match '(?i)(^|/)vodka\.exe$' })
     if ($gpl.Count -gt 0 -and -not $Sources) { Arreter "vodka.exe (GPL-3.0) part dans la release : son code source correspondant doit partir avec lui (plan D7), -Sources <archive .zip> ; rien n'est envoye" }
     $argsAudit = @('-3', '-I', '-X', 'utf8', $audit, '--publication', $pubGitHub, '--json', (Join-Path $dossierRapport 'audit-publication.json'))
+    # (1.7.0) La release officielle de VODKA pour reconnaitre ses fichiers ; le paragraphe 7 sauf -Regle33.
+    if ($ReleaseVodka) {
+        if (-not (Test-Path -LiteralPath $ReleaseVodka)) { Arreter "-ReleaseVodka : archive introuvable : $ReleaseVodka" }
+        $argsAudit += @('--release-vodka', $ReleaseVodka)
+    }
+    if (-not $Regle33) { $argsAudit += @('--paragraphe7') }
     if ($Sources) {
         if (-not (Test-Path -LiteralPath $Sources) -or [IO.Path]::GetExtension($Sources) -ine '.zip') { Arreter "-Sources : une archive .zip qui existe : $Sources" }
         $argsAudit += @('--sources', $Sources)

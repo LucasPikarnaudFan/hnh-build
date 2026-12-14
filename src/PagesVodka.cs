@@ -60,8 +60,10 @@ namespace Hnh
         internal static string NoteBase(EtatVodka ev)
         {
             var l = new List<string>();
-            if (ev.Paquets.Any(x => x.NotreBuild)) l.Add("Notre build est HNH build sur VODKA 0.6.3, la base choisie le 12 déc.");
-            else l.Add("Le jeu tourne avec VODKA 0.6.3, de skuza : la version choisie le 12 déc.");
+            // (1.7.0) La version de VODKA lue dans chaque paquet (Vodka.VersionDe), plus écrite ici.
+            PaquetVodka nb = ev.Paquets.FirstOrDefault(x => x.NotreBuild), pa = ev.Actif ?? ev.Paquets.FirstOrDefault();
+            if (nb != null) l.Add("Notre build est HNH build sur " + Vodka.NomVodka(nb.VersionVodka) + " (VODKA : la base choisie le 12 déc.).");
+            else l.Add("Le jeu tourne avec " + Vodka.NomVodka(pa != null ? pa.VersionVodka : "") + ", de skuza : la base choisie le 12 déc.");
             if (ev.Paquets.Count > 1)
             {
                 string commun = ev.Commun != null ? "« " + ev.Commun.Nom + " »" : "la première version";
@@ -96,7 +98,10 @@ namespace Hnh
                 Ui.Champ("Image", NomImageVodka(ini)),
                 Ui.Champ("Dossier", p.Dossier));
             var pj = (StackPanel)jeu.Child;
+            if (p.DonneesAPart) pj.Children.Add(Ui.Champ("Partie et touches", p.DossierDonnees));
             if (!p.Pret) pj.Children.Add(Ui.Puce("Mauvais", "Il manque : " + string.Join(", ", p.Manques) + "."));
+            // (1.7.0) Le runtime Visual C++ de Microsoft manque : son lien officiel, ouvert seulement sur ce clic.
+            if (p.ManqueVc) { pj.Children.Add(Ui.Txt(InstallUnClic.ConseilVc, 14.5)); pj.Children.Add(Ui.Rangee(Ui.Bouton(InstallUnClic.BoutonVc, () => Ouvrir(InstallUnClic.LienVcRedist), "Principal", true))); }
             if (E.Vodka.Repli.Length > 0) pj.Children.Add(Ui.Puce("Alerte", E.Vodka.Repli));
             // (1.6.0, H6 : la ligne « Mises à jour » d'après GitHub ; sinon celle de la 1.5.2, d'après la source.)
             FrameworkElement ligneMaj = LigneMajAccueil();
@@ -203,7 +208,11 @@ namespace Hnh
             l.Add("Lanceur : " + p.Lanceur + " ; console donnée au jeu : " + (console.Length > 0 ? console : "inconnue") + (filsPc != null || consolePc != null ? " ; " + InstallUnClic.ProfilPc.NomFichier + " : console " + (consolePc ?? "absente") + ", " + (filsPc ?? "?") + " fils de rendu (les fils passent par -Reglages ; la console attend une launch-banc.ps1 qui lit ce fichier)" : ""));
             l.Add("Partie : " + pc.Sauvegardes + " ; options du jeu : " + pc.Options + " ; copies protégées : " + SauvegardesVodka.Racine(E.Racine, pc));
             l.Add("Réglages : " + pc.Reglages + " (lignes resolution, upscaler et upscaler_mode) ; touches : " + pc.Touches);
-            l.Add("Effets graphiques préparés (pipelines) : " + (mesuree ? "un manifeste par image, gardé par le banc (jouer.ps1)" : p.Manifeste + " (un seul : celui de la dernière taille d'image lancée)"));
+            string dernier = Path.GetFileName(p.Manifeste);
+            l.Add("Effets graphiques préparés (pipelines) : " + (mesuree && !p.ManifestesV2 ? "un manifeste par image, gardé par le banc (jouer.ps1)"
+                : p.ManifestesV2 ? "VODKA " + p.VersionVodka + " en garde jusqu'à 8, " + Vodka.PrefixeManifesteV2 + "<identité>.bin dans " + p.Blobs
+                    + (dernier.StartsWith(Vodka.PrefixeManifesteV2, StringComparison.Ordinal) ? " (le plus récent : " + dernier + ")" : " (aucun encore : le premier se fait à la première partie)")
+                : p.Manifeste + " (un seul : celui de la dernière taille d'image lancée)"));
             if (E.Vodka.BancJouer.Length > 0) l.Add("Banc : " + E.Vodka.BancJouer);
             return CarteTechnique(l);
         }
@@ -355,9 +364,20 @@ namespace Hnh
 
         // ---------- La souris (bindings.ini : AimSensitivity, InvertY ; VODKA les relit en jeu) ----------
 
+        // (1.7.0) Le fichier des touches est commun à toutes les builds VODKA (D1) : ses touches d'origine et ses actions sont
+        // celles de la version de VODKA la plus récente des paquets (la 0.6.3 laisse de côté les lignes de la 0.7.1).
+        string VersionTouchesVodka
+        {
+            get
+            {
+                return E.Vodka.Paquets.Select(x => x.VersionVodka).Where(v => v.Length > 0)
+                    .OrderByDescending(v => v, Comparer<string>.Create(Appli.Comparer)).FirstOrDefault() ?? "";
+            }
+        }
+
         FrameworkElement CarteSourisVodka(PaquetVodka p)
         {
-            var t = new TouchesVodka(p.Touches);
+            var t = new TouchesVodka(p.Touches, VersionTouchesVodka);
             var carte = Ui.Carte(Ui.Section("Souris"));
             var c = (StackPanel)carte.Child;
             if (t.Erreur.Length > 0) { c.Children.Add(Ui.Puce("Mauvais", "Le fichier des touches n'a pas pu être lu : " + t.Erreur)); return carte; }
@@ -368,6 +388,13 @@ namespace Hnh
             c.Children.Add(Choix("Sensibilité de la visée" + (autre ? " (en service : " + (sens.Length > 0 ? Multiple(sens) : "normale") + ")" : ""), "sensvodka", sens, 4, !E.Occupe, v => ChangerSourisVodka("AimSensitivity", new[] { "MouseSensitivity" }, v), choix));
             string inv = TouchesVodka.Flag(t.Reglage("InvertY")) == true ? "1" : "0";
             c.Children.Add(Choix("Axe vertical", "invvodka", inv, 2, !E.Occupe, v => ChangerSourisVodka("InvertY", new string[0], v), new[] { "0", "Normal", "" }, new[] { "1", "Inversé", "la souris vers le haut fait baisser la vue" }));
+            // (1.7.0) VODKA 0.7.1 : AutoPadLayout (1 d'origine ; mnk.rs, set_auto_pad_layout).
+            if (TouchesVodka.Version07(t.VersionVodka))
+            {
+                string pad = TouchesVodka.Flag(t.Reglage("AutoPadLayout", "auto_pad_layout")) == false ? "0" : "1";
+                c.Children.Add(Choix("Touches à pied et disposition de la manette du jeu", "padvodka", pad, 2, !E.Occupe, v => ChangerSourisVodka("AutoPadLayout", new[] { "auto_pad_layout" }, v),
+                    new[] { "1", "Adaptées par VODKA", "d'origine" }, new[] { "0", "Telles quelles", "si tes touches suivent déjà la disposition de la manette du jeu" }));
+            }
             ClavierWindows.Disposition active = ClavierWindows.Active();
             List<ClavierWindows.Disposition> installees = ClavierWindows.Installees();
             c.Children.Add(Ui.Note("Compte tout de suite, même en pleine partie (VODKA relit le fichier). En jeu, les touches « " + ClavierWindows.Nom("LBracket", active, installees) + " » et « " + ClavierWindows.Nom("RBracket", active, installees) + " » baissent et montent la sensibilité."));
@@ -380,12 +407,14 @@ namespace Hnh
             if (p == null) return Task.FromResult(0);
             try
             {
-                var t = new TouchesVodka(p.Touches);
+                var t = new TouchesVodka(p.Touches, VersionTouchesVodka);
                 if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
                 t.Poser(cle, alias, valeur);
                 t.Ecrire();
                 Journal.Info("Souris VODKA : " + cle + " = " + valeur + " dans " + t.Chemin);
-                Dire(cle == "InvertY" ? (valeur == "1" ? "Axe vertical inversé." : "Axe vertical normal.") : "Sensibilité de la visée : " + Multiple(valeur) + ".", "Bon");
+                Dire(cle == "InvertY" ? (valeur == "1" ? "Axe vertical inversé." : "Axe vertical normal.")
+                    : cle == "AutoPadLayout" ? (valeur == "1" ? "Touches à pied : adaptées par VODKA." : "Touches à pied : telles quelles.")
+                    : "Sensibilité de la visée : " + Multiple(valeur) + ".", "Bon");
             }
             catch (Exception e) { Journal.Erreur("Souris VODKA non écrite", e); Dire("Le réglage n'a pas pu être écrit : " + e.Message, "Mauvais"); }
             Rafraichir();
@@ -396,7 +425,7 @@ namespace Hnh
 
         FrameworkElement CarteTouchesVodka(PaquetVodka p)
         {
-            var t = new TouchesVodka(p.Touches);
+            var t = new TouchesVodka(p.Touches, VersionTouchesVodka);
             var carte = Ui.Carte(Ui.Section("Touches du clavier et de la souris"));
             var c = (StackPanel)carte.Child;
             if (t.Erreur.Length > 0) { c.Children.Add(Ui.Puce("Mauvais", "Le fichier des touches n'a pas pu être lu : " + t.Erreur)); return carte; }
@@ -452,7 +481,7 @@ namespace Hnh
             if (!await QuestionTouchesOrigine()) return;
             try
             {
-                var t = new TouchesVodka(p.Touches);
+                var t = new TouchesVodka(p.Touches, VersionTouchesVodka);
                 if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
                 t.RemettreOrigine();
                 t.Ecrire();
@@ -471,7 +500,7 @@ namespace Hnh
             PaquetVodka p = PaquetCommun;
             try
             {
-                var t = new TouchesVodka(p.Touches);
+                var t = new TouchesVodka(p.Touches, VersionTouchesVodka);
                 if (t.Erreur.Length > 0) throw new IOException(t.Erreur);
                 TouchesVodka.Action a = t.De(cle);
                 string refus = null;

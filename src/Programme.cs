@@ -118,7 +118,9 @@ namespace Hnh
                             Signer = Setup.SignerAvecCleWindows(), RedistVc = a.Valeur("redist-vc").Length > 0 ? a.Valeur("redist-vc") : null,
                             DossierJeu = a.Valeur("jeu").Length > 0 ? a.Valeur("jeu") : null, SansZip = a.A("sans-zip"),
                             ExeLauncher = a.Valeur("exe-launcher").Length > 0 ? a.Valeur("exe-launcher") : null,
-                            Licences = a.Valeur("licences").Length > 0 ? a.Valeur("licences") : null
+                            Licences = a.Valeur("licences").Length > 0 ? a.Valeur("licences") : null,
+                            // (1.7.0, paragraphe 7) « VODKA » depuis la release officielle extraite ; --regle-33 : comme la 1.6.1.
+                            VodkaOfficiel = a.Valeur("vodka-officiel").Length > 0 ? a.Valeur("vodka-officiel") : null, Regle33 = a.A("regle-33")
                         }, CancellationToken.None);
                     }
                     catch (Exception x) when (x is InvalidOperationException || x is System.Security.Cryptography.CryptographicException) { EcrireResultat(a, "ECHEC : " + x.Message); return 1; }

@@ -10,7 +10,15 @@ Le jeu ne vient jamais d'un site, d'un serveur de stockage ni de GitHub : chacun
 
 Sur un PC neuf, ce launcher installe le jeu, puis HNH build (ce qui fait tourner le jeu) depuis cette page, tout seul, sans clic de plus. Ensuite, les mises à jour viennent aussi de cette page.
 
-Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier vodka-0.6.3-code-source.zip est le code source de vodka.exe (VODKA 0.6.3, licence GPL-3.0). Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier hnh-vodka-071-81e185e2-code-source.zip est le code source de notre vodka.exe (notre build sur VODKA 0.7.1, licence GPL-3.0) : nos changements, et l'adresse du code de VODKA 0.7.1 chez son auteur. Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+
+## Dans la 1.7.0
+
+- **VODKA 0.7.1 partout.** « HNH build » est notre build sur VODKA 0.7.1, avec toutes nos améliorations ; « VODKA » est VODKA 0.7.1 tel que son auteur le publie. Le launcher lit la version de VODKA dans ce qui est installé.
+- **Les fichiers de VODKA viennent de sa propre page.** Cette page ne porte plus que le launcher, notre vodka.exe, nos scripts et nos textes, le texte de la GPL et les notices de licence. Les fichiers officiels de VODKA (ses shaders, ses textes et, pour « VODKA », son vodka.exe) se téléchargent depuis la release officielle de VODKA 0.7.1 sur GitHub ; chacun est contrôlé (empreinte dans le manifeste signé) avant d'être mis en place. Les runtimes (DirectX 12 Agility SDK, DLSS, FidelityFX) viennent toujours de leur source officielle.
+- **Le runtime Visual C++ de Microsoft n'est plus sur cette page.** S'il manque sur un PC, le launcher le dit et propose le bouton « Télécharger le runtime Visual C++ chez Microsoft » (le lien officiel de Microsoft, vc_redist.x64.exe) : avec ton accord, lance-le, installe, puis « Réessayer ». Un PC qui a déjà ces fichiers à côté de HNH build les garde. « VODKA » 0.7.1, compilé par son auteur avec un Visual C++ plus récent, prend celui de Windows : s'il est trop ancien, le launcher le dit, avec le même bouton.
+- **Les touches de la 0.7.1** : klaxon (N), piquer et cabrer en avion (Maj et Ctrl), train d'atterrissage (G), et le choix « Adaptées par VODKA » ou « Telles quelles » pour la disposition des touches à pied.
+- Un launcher 1.6 voit cette version et prend d'abord le nouveau launcher (1.7.0) ; la mise à jour reprend ensuite, à la réouverture.
 
 ## Dans la 1.6.2
 
@@ -20,7 +28,7 @@ Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.j
 
 - **Un PC neuf reçoit HNH build tout seul.** L'installation en un clic installe le jeu (depuis ton disque, ton archive ou ton dossier), puis télécharge HNH build depuis cette page, juste après, sans clic de plus. Le jeu, lui, ne vient jamais de GitHub.
 - **Trois builds au choix**, carte « Version du jeu » : « HNH build » (notre build basé sur VODKA, choisi par défaut), « VODKA » (VODKA 0.6.3 officiel, tel que son auteur le publie : « Télécharger « VODKA » » le met à côté de HNH build) et « Build d'avant » (notre ancienne base, là où elle est déjà installée). Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
-- **Tout ce que VODKA publie lui-même est sur cette page** : les fichiers de sa release officielle, identiques octet pour octet, et le runtime Visual C++ de Microsoft avec sa notice de licence. Un fichier tiré du jeu sur un PC n'y est jamais.
+- **Tout ce que VODKA publie lui-même était sur cette page** (jusqu'à la 1.6.2) : les fichiers de sa release officielle, identiques octet pour octet, et le runtime Visual C++ de Microsoft avec sa notice de licence. Un fichier tiré du jeu sur un PC n'y est jamais.
 - Après une mise à jour, le launcher montre la vraie quantité téléchargée. Un fichier tiré du jeu qui est là mais faux est dit « abîmé ».
 
 ## Dans la 1.6.0

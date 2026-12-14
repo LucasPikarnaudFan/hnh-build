@@ -10,6 +10,12 @@
 // se fait par une liste de ce qui part (tout fichier inconnu reste ici), puis par Classement.Jamais,
 // puis par le contrôle « nom et taille d'un fichier du jeu de ce PC ».
 //   "HNH Launcher.exe" --preparer-setup <sortie> --vodka <outil\hnh-vodka> --version HNH-AAAA.MM.JJ.N --cle-windows
+//       [--vodka-officiel <release officielle de VODKA extraite>] [--regle-33]
+// (1.7.0, mission du 14 déc., paragraphe 7) Par défaut, la publication ne porte que nos fichiers : notre vodka.exe, notre
+// launch-banc.ps1, BUILD.txt, SOURCES.txt, le texte de la GPL et les notices de licence qui accompagnent vodka.exe. Les
+// fichiers officiels de VODKA (shader-replace, CHANGELOG.md, README.md, et pour « VODKA » son vodka.exe) viennent de la
+// release de son auteur, les runtimes de leur source officielle ; le runtime Visual C++ n'est plus fourni (chaque PC prend
+// celui de Microsoft : le launcher donne le lien officiel s'il manque). --regle-33 : comme la 1.6.1 (retour arrière).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -37,6 +43,11 @@ namespace Hnh
         // Un dossier VODKA qui a les textes de licence des runtimes de tiers (outil\hnh-vodka\VODKA) : pris pour
         // ceux de ce paquet qui n'en ont pas, quand leurs fichiers sont les mêmes (noms et tailles). Facultatif.
         public string Licences;
+        // (1.7.0) true : la règle 33 de la 1.6.1 (fichiers officiels de VODKA et runtime Visual C++ dans la release) ;
+        // false (défaut) : le paragraphe 7 de la mission du 14 déc. (Publication.Paragraphe7).
+        public bool Regle33;
+        // (1.7.0) La release officielle de VODKA, extraite (le dossier qui a son vodka.exe), lue seulement : « VODKA » s'en fait.
+        public string VodkaOfficiel;
     }
 
     sealed class BilanSetup
@@ -89,8 +100,12 @@ namespace Hnh
         // runtimes et notices, dans sa propre racine (outil\vodka-officiel), en un second manifeste signé de la même publication
         // (hnh-publication-vodka.json) : ses contenus sont ceux de HNH build, rien de plus ne s'envoie. Si vodka.exe est notre
         // build (BUILD.txt), « VODKA » n'est pas dans cette publication (il faudra y mettre le vodka.exe officiel).
-        static ManifestePublication PreparerVodka(OptionsSetup o, Dictionary<string, string> fichiers, string racineVodka, string sortie, BilanSetup b, CancellationToken arret)
+        // (1.7.0, paragraphe 7) Avec o.VodkaOfficiel : « VODKA » se fait de la release officielle extraite (chaque fichier y est
+        // contrôlé contre VodkaOfficiel, à l'octet près), des runtimes de notre build, de notre launch-banc.ps1 sans le bloc
+        // HNH-REGLAGES (celui du kit) et de son SOURCES.txt ; ses fichiers officiels viennent de la release de l'auteur.
+        static ManifestePublication PreparerVodka(OptionsSetup o, Dictionary<string, string> fichiers, string racineVodka, string sortie, string prepa, BilanSetup b, CancellationToken arret)
         {
+            if (!o.Regle33 && !string.IsNullOrEmpty(o.VodkaOfficiel)) return PreparerVodkaOfficiel(o, fichiers, racineVodka, sortie, prepa, b, arret);
             string prefixe = InstallUnClic.PaquetVodka.Replace('\\', '/') + "/", exeVodka;
             if (!fichiers.TryGetValue(racineVodka + "vodka.exe", out exeVodka) || !VodkaOfficiel.Contient(Hachage.Fichier(exeVodka, null, arret)))
             {
@@ -102,13 +117,88 @@ namespace Hnh
                 if (kv.Key.StartsWith(prefixe, StringComparison.Ordinal)) fv[kv.Key.Substring(prefixe.Length)] = kv.Value;
             BilanPublication pv = Publication.Preparer(new OptionsPublication
             {
-                Fichiers = fv, Sortie = sortie, Version = o.Version, Precedente = o.Precedente ?? "", Base = "VODKA 0.6.3 (tel que publié par son auteur)",
+                Fichiers = fv, Sortie = sortie, Version = o.Version, Precedente = o.Precedente ?? "", Base = Vodka.NomVodka(VodkaOfficiel.Version) + " (tel que publié par son auteur)",
                 Signer = o.Signer, DossierJeu = o.DossierJeu, CheminsDuPartage = CheminsDuPartage(fv.Keys, "VODKA/"),
-                NomManifeste = Builds.Vodka.Manifeste, NomSignature = Builds.Vodka.Signature
+                NomManifeste = Builds.Vodka.Manifeste, NomSignature = Builds.Vodka.Signature, Paragraphe7 = !o.Regle33
             }, arret);
             b.Refus.AddRange(pv.Refus);
             if (!pv.Reussi) throw new InvalidOperationException("publication « VODKA » refusée : " + pv.Message);
             return pv.M;
+        }
+
+        static ManifestePublication PreparerVodkaOfficiel(OptionsSetup o, Dictionary<string, string> fichiers, string racineVodka, string sortie, string prepa, BilanSetup b, CancellationToken arret)
+        {
+            string off = Chemins.Propre(o.VodkaOfficiel);
+            var connus = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (FichierVodka f in VodkaOfficiel.Fichiers) connus[f.Chemin] = f.Sha256;
+            string exe = Path.Combine(off, "vodka.exe"), shaExe;
+            if (!File.Exists(exe) || !connus.TryGetValue("vodka.exe", out shaExe) || Hachage.Fichier(exe, null, arret) != shaExe)
+                throw new InvalidOperationException("« " + off + " » n'a pas le vodka.exe de la release officielle de VODKA " + VodkaOfficiel.Version + " (" + VodkaOfficiel.Release + ")");
+            var fv = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string f in Directory.GetFiles(off, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                arret.ThrowIfCancellationRequested();
+                string rel = f.Substring(off.Length + 1).Replace('\\', '/');
+                string[] m = rel.ToLowerInvariant().Split('/');
+                bool part = m.Length == 1 ? Array.IndexOf(fichiersVodka, m[0]) >= 0 : Array.IndexOf(dossiersVodka, m[0]) >= 0;
+                if (!part) { b.Laisses.Add("release officielle de VODKA, " + rel + " : " + (raisons.ContainsKey(m[0]) ? raisons[m[0]] : "pas utile au jeu : pas dans « VODKA »")); continue; }
+                string sha;
+                if (!connus.TryGetValue(rel, out sha) || Hachage.Fichier(f, null, arret) != sha)
+                    throw new InvalidOperationException("« " + rel + " » n'est pas le fichier de la release officielle de VODKA " + VodkaOfficiel.Version + " : « VODKA » n'est pas fait");
+                fv["VODKA/" + rel] = f;
+            }
+            // Les runtimes (et leurs textes de licence) : ceux de HNH build, pris à leur source officielle.
+            foreach (KeyValuePair<string, string> kv in fichiers)
+            {
+                if (!kv.Key.StartsWith(racineVodka, StringComparison.Ordinal)) continue;
+                string rel = kv.Key.Substring(racineVodka.Length);
+                string d = rel.Split('/')[0].ToLowerInvariant();
+                if (rel.Contains("/") && Array.IndexOf(Classement.DossiersDeTiers, d) >= 0 && d != "shader-replace" && d != "licenses") fv["VODKA/" + rel] = kv.Value;
+            }
+            // launch-banc.ps1 : le nôtre sans son bloc HNH-REGLAGES (celui du kit du banc, qui lance VODKA tel quel).
+            string lb;
+            if (!fichiers.TryGetValue(racineVodka + "launch-banc.ps1", out lb)) throw new InvalidOperationException("launch-banc.ps1 absent de HNH build : « VODKA » n'est pas fait");
+            string telQuel = Path.Combine(prepa, "launch-banc-tel-quel.ps1");
+            File.WriteAllBytes(telQuel, Encoding.ASCII.GetBytes(SansBlocHnh(File.ReadAllText(lb, Encoding.ASCII))));
+            fv["VODKA/launch-banc.ps1"] = telQuel;
+            string sources = Path.Combine(prepa, "SOURCES-vodka.txt");
+            File.WriteAllText(sources,
+                Vodka.NomVodka(VodkaOfficiel.Version) + " (GPL-3.0-or-later), tel que publie par skuza\r\n\r\n"
+                + "VODKA\\vodka.exe et ses fichiers sont ceux de la release officielle de VODKA " + VodkaOfficiel.Version + " (" + VodkaOfficiel.Release + ", SHA-256\r\n"
+                + VodkaOfficiel.Sha256Release + "), pris par le launcher a leur source : " + VodkaOfficiel.Url + "\r\n"
+                + "(empreintes SHA-256 dans le manifeste signe ; ils ne sont pas republies par HNH build), sauf VODKA\\launch-banc.ps1, ecrit\r\n"
+                + "pour HNH. Leur code source est celui de la meme version, sur la page de VODKA (https://github.com/skuza-oss/vodka).\r\n"
+                + "VODKA : projet de skuza, derive de larp et de VIctory, sous GPL-3.0 (VODKA\\LICENSE ; credits dans VODKA\\licenses).\r\n\r\n"
+                + "Runtimes de tiers, chacun avec son texte de licence et pris a sa source officielle : DirectX 12 Agility SDK (VODKA\\D3D12),\r\n"
+                + "NVIDIA DLSS (VODKA\\dlss), AMD FidelityFX (VODKA\\fsr). Le runtime Visual C++ de Microsoft n'est pas fourni : chaque PC\r\n"
+                + "prend celui de Microsoft (le launcher donne le lien officiel s'il manque).\r\n\r\n"
+                + "Usage strictement personnel. Aucun fichier du jeu n'est dans cette publication.\r\n", new UTF8Encoding(false));
+            fv["SOURCES.txt"] = sources;
+            BilanPublication pv = Publication.Preparer(new OptionsPublication
+            {
+                Fichiers = fv, Sortie = sortie, Version = o.Version, Precedente = o.Precedente ?? "", Base = Vodka.NomVodka(VodkaOfficiel.Version) + " (tel que publié par son auteur)",
+                Signer = o.Signer, DossierJeu = o.DossierJeu, CheminsDuPartage = CheminsDuPartage(fv.Keys, "VODKA/"),
+                NomManifeste = Builds.Vodka.Manifeste, NomSignature = Builds.Vodka.Signature, Paragraphe7 = true
+            }, arret);
+            b.Refus.AddRange(pv.Refus);
+            if (!pv.Reussi) throw new InvalidOperationException("publication « VODKA » refusée : " + pv.Message);
+            return pv.M;
+        }
+
+        // (1.7.0) Un launch-banc.ps1 sans son bloc « # HNH-REGLAGES debut … # HNH-REGLAGES fin » (lignes comprises) ; mêmes
+        // fins de ligne. Sans bloc : le texte tel quel.
+        public static string SansBlocHnh(string texte)
+        {
+            string fin = texte.Contains("\r\n") ? "\r\n" : "\n";
+            var sortie = new List<string>();
+            bool dans = false;
+            foreach (string l in texte.Replace("\r\n", "\n").Split('\n'))
+            {
+                if (!dans && l.StartsWith("# HNH-REGLAGES debut", StringComparison.Ordinal)) { dans = true; continue; }
+                if (dans) { if (l == "# HNH-REGLAGES fin") dans = false; continue; }
+                sortie.Add(l);
+            }
+            return string.Join(fin, sortie);
         }
 
         // Le runtime Visual C++ redistribuable de Visual Studio (le plus récent), ou null.
@@ -163,6 +253,30 @@ namespace Hnh
 
         static string Lire(string f) { return File.Exists(f) ? File.ReadAllText(f, Encoding.UTF8) : ""; }
 
+        // (1.7.0, paragraphe 7) SOURCES.txt de HNH build : ce qui vient de nous, ce qui vient de VODKA (sa release), des runtimes.
+        static string SourcesParagraphe7(bool notreBuild, string nomVodka, string commit)
+        {
+            return (notreBuild
+                    ? "HNH build sur " + nomVodka + " (GPL-3.0-or-later)\r\n\r\n"
+                    + "VODKA\\vodka.exe est compile depuis notre branche de VODKA" + (commit.Length > 0 ? " (commit " + commit + ")" : "") + " : voir BUILD.txt. Son code source\r\n"
+                    + "correspondant est l'archive du code source jointe a la release GitHub de cette version : nos changements (le patch et\r\n"
+                    + "les fichiers modifies) et l'adresse exacte, chez son auteur, du code de VODKA sur lequel ils s'appliquent.\r\n"
+                    + "VODKA\\launch-banc.ps1 est ecrit pour HNH (bloc HNH-REGLAGES : nos reglages, chacun derriere son interrupteur).\r\n"
+                    : nomVodka + " (GPL-3.0-or-later), tel que publie par skuza\r\n\r\n"
+                    + "VODKA\\vodka.exe et ses fichiers sont ceux de " + nomVodka + ", non modifies, sauf VODKA\\launch-banc.ps1, ecrit pour HNH.\r\n")
+                + "Les autres fichiers de VODKA (VODKA\\shader-replace, VODKA\\CHANGELOG.md, VODKA\\README.md) sont ceux de la release officielle\r\n"
+                + "de VODKA " + VodkaOfficiel.Version + " de skuza (" + VodkaOfficiel.Release + ", " + VodkaOfficiel.Url + ") : le launcher les prend a cette source,\r\n"
+                + "ils ne sont pas republies par HNH build (empreintes SHA-256 dans le manifeste signe). VODKA\\LICENSE (texte de la GPL) et\r\n"
+                + "VODKA\\licenses (notices D3D12MA et VI-Ultrawide) accompagnent vodka.exe. VODKA : projet de skuza, derive de larp et de\r\n"
+                + "VIctory, sous GPL-3.0.\r\n\r\n"
+                + "Runtimes de tiers, chacun avec son texte de licence et pris a sa source officielle : DirectX 12 Agility SDK (VODKA\\D3D12),\r\n"
+                + "NVIDIA DLSS (VODKA\\dlss), AMD FidelityFX (VODKA\\fsr). Le runtime Visual C++ de Microsoft n'est pas fourni : chaque PC\r\n"
+                + "prend celui de Microsoft (le launcher donne le lien officiel s'il manque).\r\n\r\n"
+                + "Usage strictement personnel. Aucun fichier du jeu n'est dans ce pack. Le jeu ne vient jamais d'un site, d'un\r\n"
+                + "serveur de stockage ni de GitHub, ni d'un autre PC : chacun l'installe lui-meme, depuis un disque, une archive ou\r\n"
+                + "un dossier de son PC.\r\n";
+        }
+
         static bool EstUneLicence(string nom) { string n = nom.ToLowerInvariant(); return n.Contains("licen") || n.Contains("notice"); }
 
         // (Le paquet de VODKA tel que publié n'a pas les textes de licence de D3D12, DLSS et FSR : ils viennent de
@@ -202,9 +316,16 @@ namespace Hnh
                 if (o.Signer == null) throw new InvalidOperationException("aucune clé pour signer");
                 if (sortie.Length == 0 || (sortie + "\\").StartsWith(vodka + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("la sortie ne peut pas être dans notre build");
                 string exe = Chemins.Propre(o.ExeLauncher ?? Chemins.Exe);
-                string redist = o.RedistVc != null ? Chemins.Propre(o.RedistVc) : TrouverRedistVc();
-                if (redist == null || !InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(redist, n))))
-                    throw new InvalidOperationException("le runtime Visual C++ redistribuable (Visual Studio 2022, VC\\Redist\\MSVC\\…\\x64\\Microsoft.VC143.CRT) est introuvable sur ce PC : le pack ne serait pas complet");
+                // (1.7.0) La version de VODKA du paquet (CHANGELOG.md, ou BUILD.txt) : dans la base du manifeste et SOURCES.txt.
+                string nomVodka = Vodka.NomVodka(Vodka.VersionDe(vodka));
+                bool p7 = !o.Regle33;
+                string redist = null;
+                if (!p7)
+                {
+                    redist = o.RedistVc != null ? Chemins.Propre(o.RedistVc) : TrouverRedistVc();
+                    if (redist == null || !InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(redist, n))))
+                        throw new InvalidOperationException("le runtime Visual C++ redistribuable (Visual Studio 2022, VC\\Redist\\MSVC\\…\\x64\\Microsoft.VC143.CRT) est introuvable sur ce PC : le pack ne serait pas complet");
+                }
 
                 // 1. Ce qui part, et d'où.
                 var fichiers = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -227,7 +348,7 @@ namespace Hnh
                 }
                 if (notreBuild) fichiers[InstallUnClic.PaquetVodka.Replace('\\', '/') + "/BUILD.txt"] = Path.Combine(vodka, "BUILD.txt");
                 if (!string.IsNullOrEmpty(o.Licences)) AjouterLicences(dossierVodka, Chemins.Propre(o.Licences), racineVodka, fichiers, b);
-                foreach (string n in InstallUnClic.RuntimeVodka) fichiers[racineVodka + n] = Path.Combine(redist, n);
+                if (!p7) foreach (string n in InstallUnClic.RuntimeVodka) fichiers[racineVodka + n] = Path.Combine(redist, n);
                 foreach (string f in Directory.GetFiles(vodka))
                 {
                     string n = Path.GetFileName(f);
@@ -240,6 +361,8 @@ namespace Hnh
                 prepa = Path.Combine(sortie, ".prepa-hnh-setup");
                 if (Directory.Exists(prepa)) Directory.Delete(prepa, true);
                 Directory.CreateDirectory(prepa);
+                if (!p7)
+                {
                 Version vVc = VersionFichier(Path.Combine(redist, "vcruntime140.dll"));
                 string notice = Path.Combine(prepa, "VCRUNTIME-NOTICE.txt");
                 File.WriteAllText(notice,
@@ -250,20 +373,21 @@ namespace Hnh
                     + "Signataire Authenticode, pour information : " + string.Join(", ", InstallUnClic.RuntimeVodka.Select(n => n + " : " + (Authenticode.Signataire(Path.Combine(redist, n)) ?? "aucun"))) + ".\r\n",
                     new UTF8Encoding(false));
                 fichiers[racineVodka + "licenses/VCRUNTIME-NOTICE.txt"] = notice;
+                }
                 string build = Lire(Path.Combine(vodka, "BUILD.txt"));
                 Match commit = Regex.Match(build, @"commit\s+([0-9a-f]{7,40})", RegexOptions.IgnoreCase);
                 string sources = Path.Combine(prepa, "SOURCES.txt");
-                File.WriteAllText(sources,
+                File.WriteAllText(sources, p7 ? SourcesParagraphe7(notreBuild, nomVodka, commit.Success ? commit.Groups[1].Value : "") :
                     (notreBuild
                         ? "HNH build sur VODKA (GPL-3.0-or-later)\r\n\r\n"
                         + "VODKA\\vodka.exe est compile depuis notre branche hnh-vodka" + (commit.Success ? " (commit " + commit.Groups[1].Value + ")" : "") + " : voir BUILD.txt.\r\n"
                         + "Le code source correspondant (notre branche et celle de VODKA, avec leur historique) est sur le PC qui a prepare ce pack\r\n"
                         + "(outil\\code-vodka). VODKA : projet de skuza, derive de larp et de VIctory, sous GPL-3.0 (VODKA\\LICENSE ;\r\n"
                         + "credits dans VODKA\\licenses).\r\n\r\n"
-                        : "VODKA 0.6.3 (GPL-3.0-or-later), tel que publie par skuza\r\n\r\n"
-                        + "VODKA\\vodka.exe et ses fichiers sont ceux de la version 0.6.3 de VODKA, non modifies (empreintes SHA-256 dans le\r\n"
+                        : nomVodka + " (GPL-3.0-or-later), tel que publie par skuza\r\n\r\n"
+                        + "VODKA\\vodka.exe et ses fichiers sont ceux de " + nomVodka + ", non modifies (empreintes SHA-256 dans le\r\n"
                         + "manifeste signe), sauf VODKA\\launch-banc.ps1, ecrit pour HNH. Leur code source est celui du depot de VODKA\r\n"
-                        + "(version 0.6.3), copie sur le PC qui a prepare ce pack (outil\\code-vodka). VODKA : projet de skuza, derive de larp et de\r\n"
+                        + "(meme version), copie sur le PC qui a prepare ce pack (outil\\code-vodka). VODKA : projet de skuza, derive de larp et de\r\n"
                         + "VIctory, sous GPL-3.0 (VODKA\\LICENSE ; credits dans VODKA\\licenses).\r\n\r\n")
                     + "Runtimes de tiers, chacun avec son texte de licence : DirectX 12 Agility SDK (VODKA\\D3D12), NVIDIA DLSS (VODKA\\dlss),\r\n"
                     + "AMD FidelityFX (VODKA\\fsr), runtime Visual C++ (VODKA\\licenses\\VCRUNTIME-NOTICE.txt).\r\n\r\n"
@@ -285,13 +409,13 @@ namespace Hnh
                 BilanPublication p = Publication.Preparer(new OptionsPublication
                 {
                     Fichiers = fichiers, Sortie = Path.Combine(paquet, o.Version), Version = o.Version, Precedente = o.Precedente ?? "",
-                    Base = notreBuild ? "VODKA 0.6.3, hnh-vodka" + (commit.Success ? " " + commit.Groups[1].Value : "") : "VODKA 0.6.3 (tel que publié)", Signer = o.Signer, DossierJeu = o.DossierJeu,
-                    CheminsDuPartage = CheminsDuPartage(fichiers.Keys, racineVodka)
+                    Base = notreBuild ? nomVodka + ", hnh-vodka" + (commit.Success ? " " + commit.Groups[1].Value : "") : nomVodka + " (tel que publié)", Signer = o.Signer, DossierJeu = o.DossierJeu,
+                    CheminsDuPartage = CheminsDuPartage(fichiers.Keys, racineVodka), Paragraphe7 = p7
                 }, arret);
                 b.Refus.AddRange(p.Refus);
                 if (!p.Reussi) throw new InvalidOperationException("publication refusée : " + p.Message);
                 b.M = p.M;
-                b.MVodka = PreparerVodka(o, fichiers, racineVodka, Path.Combine(paquet, o.Version), b, arret);
+                b.MVodka = PreparerVodka(o, fichiers, racineVodka, Path.Combine(paquet, o.Version), prepa, b, arret);
 
                 // 4. Le programme d'installation (le launcher lui-même) et le guide.
                 File.Copy(exe, Path.Combine(dossier, NomExe), true);

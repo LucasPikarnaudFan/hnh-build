@@ -15,8 +15,8 @@ Il faut une carte graphique NVIDIA et environ 220 Go de libre sur le disque choi
 
 Dans le launcher, carte « Version du jeu » :
 
-- **HNH build** : notre build basé sur VODKA. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
-- **VODKA** : VODKA 0.6.3 officiel, tel que son auteur le publie. Un clic le télécharge depuis cette page, à côté de HNH build.
+- **HNH build** : notre build basé sur VODKA 0.7.1, avec nos améliorations. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
+- **VODKA** : VODKA 0.7.1 officiel, tel que son auteur le publie. Un clic le télécharge depuis la release officielle de VODKA (la page GitHub de son auteur), à côté de HNH build.
 
 Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
 
@@ -34,6 +34,6 @@ Un launcher encore en 1.5 n'a pas ce bouton : il passe une seule fois à la 1.6.
 6. Clique une fois sur ce fichier, appuie sur F2 (sur certains portables : Fn + F2), tape HNH Launcher, puis Entrée, même s'il s'appelle « HNH.Launcher (1) ».
 7. Lance le launcher par l'icône « HNH Launcher » du bureau. Si Windows affiche « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même », seulement pour ce fichier pris sur notre page GitHub. Même jeu, même sauvegarde, mêmes réglages : rien à réinstaller.
 
-Le launcher reprend du code de VODKA (skuza), sous licence GPL-3.0-or-later : voir le fichier LICENSE. HNH build contient VODKA : les fichiers de sa release officielle (identiques octet pour octet) et son code source complet, tel que son auteur le publie, sont joints à chaque version, sous « Assets ». Le runtime Visual C++ de Microsoft y est aussi, avec sa notice de licence.
+Le launcher reprend du code de VODKA (skuza), sous licence GPL-3.0-or-later : voir le fichier LICENSE. HNH build est basé sur VODKA : notre vodka.exe, le texte de la GPL et les notices de licence sont joints à chaque version, sous « Assets », avec le code source de notre vodka.exe (nos changements, et l'adresse du code de VODKA chez son auteur). Les fichiers officiels de VODKA ne sont pas ici : le launcher les prend à la release officielle de VODKA, sur la page GitHub de son auteur, et contrôle chacun. Les runtimes (DirectX 12 Agility SDK, DLSS, FidelityFX) viennent de leur source officielle. Le runtime Visual C++ de Microsoft n'est pas ici non plus : s'il manque sur un PC, le launcher donne le lien officiel de Microsoft.
 
 Usage strictement personnel, entre nos PC.

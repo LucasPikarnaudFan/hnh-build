@@ -445,12 +445,34 @@ namespace Hnh
                 p.Etapes.Add(e);
             }
             if (installe != null)
+            {
+                bool garderVc = GarderVc(nouveau);
                 foreach (FichierPublie a in installe.Fichiers)
-                    if (!a.EstLauncher && nouveau.Chercher(a.Chemin) == null && File.Exists(Local(racine, a.Chemin)))
+                    if (!a.EstLauncher && nouveau.Chercher(a.Chemin) == null && File.Exists(Local(racine, a.Chemin)) && !(garderVc && GardeSurCePc(a.Chemin)))
                         p.Etapes.Add(new EtapeMaj { Action = ActionMaj.Retirer, Chemin = a.Chemin, Ancien = a });
+            }
             if (!string.IsNullOrEmpty(nouveau.LauncherMinimum) && Appli.Comparer(Appli.VersionTexte, nouveau.LauncherMinimum) < 0) p.LauncherDAbord = true;
             if (cache != null) cache.Enregistrer();
             return p;
+        }
+
+        // (1.7.0, paragraphe 7) Ce qu'une publication sans eux ne retire pas d'un PC : les trois DLL du runtime Visual C++ et leur
+        // notice, posées à côté de vodka.exe par les publications 1.6.x. vodka.exe s'en sert si Windows n'a pas le runtime ; la
+        // 1.7.0 ne les publie plus (chaque PC prend celui de Microsoft), mais un PC qui les a les garde.
+        // Seulement à côté de NOTRE vodka.exe (compilé avec le même Visual C++ que ces DLL, 14.44). Le vodka.exe de la release de
+        // VODKA est compilé par son auteur avec son propre Visual C++ (14.51 pour la 0.7.1) : Microsoft demande un runtime au
+        // moins aussi récent que l'outil qui a compilé le programme, et des DLL posées à côté passent avant celles de Windows. Pour
+        // lui, elles partent donc avec la mise à jour (la version d'avant les garde, pour le retour arrière) ; le runtime de
+        // Windows prend le relais, et s'il est trop ancien, le launcher le dit (InstallUnClic.ManqueVc) avec le lien de Microsoft.
+        public static bool GarderVc(ManifestePublication nouveau)
+        {
+            return !nouveau.Fichiers.Any(f => f.DeLaReleaseVodka && string.Equals(Path.GetFileName(f.Chemin), "vodka.exe", StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static bool GardeSurCePc(string chemin)
+        {
+            string n = Path.GetFileName(chemin ?? "");
+            return Classement.EstRuntimeVc(n) || string.Equals(n, Publication.NoticeVc, StringComparison.OrdinalIgnoreCase);
         }
 
         // ---------- Vérifier, télécharger, poser ----------

@@ -23,6 +23,13 @@
 // sont ceux que montrent et changent les pages du launcher, quel que soit le paquet choisi. Le banc
 // (jouer.ps1, tâche 47) les passe aux autres builds par LARP_DATA_DIR et LARP_MNK_BINDINGS ; sans
 // banc, le launcher le fait lui-même (LancementVodka.cs).
+// (1.7.0, passage à VODKA 0.7.1, 14 déc. 2026)
+//  - la version de VODKA d'un paquet n'est plus écrite en dur : c'est le premier titre « ## x.y.z » de son
+//    VODKA\CHANGELOG.md (Vodka.VersionDe ; sinon BUILD.txt ou BASE-VODKA.txt) ;
+//  - sur le PC principal, le programme de « vodka » est le dossier que lance jouer.ps1 (sa ligne « 'vodka' { $racine = … »,
+//    outil\vodka071-tel-quel après installer-vodka071.ps1), et sa partie, ses réglages et ses touches restent dans
+//    references-copie\vodka-0.6.3 (D1 : le dossier commun) : PaquetVodka.Dossier est le programme, DossierDonnees la partie ;
+//  - VODKA 0.7 garde jusqu'à 8 listes de pipelines, warm-manifest-v2-<identité>.bin (au lieu de warm-manifest-v1.bin).
 // Rien ici ne lance vodka.exe : le lancement passe par jouer.ps1 ou launch-banc.ps1
 // (LancementVodka.cs), sur un clic de l'utilisateur seulement, jamais pendant un essai.
 using System;
@@ -120,23 +127,50 @@ namespace Hnh
         public string Dossier = "";
         public string DossierJeu = "";   // lu dans game-dir.txt
         public string Version = "";      // BUILD.txt ligne 2 (notre build), sinon le nom
+        public string VersionVodka = ""; // (1.7.0) « 0.7.1 » : Vodka.VersionDe (CHANGELOG.md de VODKA) ; « » : inconnue
+        // (1.7.0) La partie, les réglages et les touches (data\, VODKA\bindings.ini) : « » pour le dossier du paquet lui-même.
+        // Sur le PC principal, « vodka » lance le programme que dit jouer.ps1 et garde sa partie dans le dossier commun (D1).
+        public string DossierDonnees = "";
         public string Commit = "", Compile = "";
         public readonly List<string> Manques = new List<string>();
         public bool NotreBuild;
         public bool Reference;           // la copie de référence du banc (PC principal)
+        public bool ManqueVc;            // (1.7.0) le runtime Visual C++ de Microsoft manque (InstallUnClic.ManqueVc)
 
         public bool Pret { get { return Manques.Count == 0; } }
         public string Bin { get { return Path.Combine(Dossier, "VODKA"); } }
         public string Exe { get { return Path.Combine(Bin, "vodka.exe"); } }
         public string Lanceur { get { return Path.Combine(Bin, "launch-banc.ps1"); } }
         public string FichierDossierJeu { get { return Path.Combine(Dossier, "game-dir.txt"); } }
-        public string Data { get { return Path.Combine(Dossier, "data", Vodka.Titre); } }
+        public string Donnees { get { return DossierDonnees.Length > 0 ? DossierDonnees : Dossier; } }
+        public bool DonneesAPart { get { return DossierDonnees.Length > 0 && !Vodka.Memes(DossierDonnees, Dossier); } }
+        public string Data { get { return Path.Combine(Donnees, "data", Vodka.Titre); } }
         public string Reglages { get { return Path.Combine(Data, "settings.ini"); } }
         public string Sauvegardes { get { return Path.Combine(Data, "saves"); } }
         // Les options du jeu (storage\settings\settings.xml, cloudcache, cloudpers...), gardées avec la partie
         // (revue 55, point 2.1 ; décision D10 pour la copie du banc).
         public string Options { get { return Path.Combine(Data, "storage"); } }
-        public string Manifeste { get { return Path.Combine(Dossier, "cache", "pipelines", "blobs", "warm-manifest-v1.bin"); } }
+        // La liste des pipelines du jeu. (1.7.0) VODKA 0.7 en garde jusqu'à 8, warm-manifest-v2-<identité>.bin à côté des
+        // blobs (crates\larp-gpu\src\pipeline\manifest.rs, KEEP_MANIFESTS) : la plus récente ; sinon celle de la 0.6.3,
+        // warm-manifest-v1.bin (une seule : celle de la dernière taille d'image lancée).
+        public string Blobs { get { return Path.Combine(Dossier, "cache", "pipelines", "blobs"); } }
+        public bool ManifestesV2 { get { return VersionVodka.Length > 0 && Appli.Comparer(VersionVodka, "0.7.0") >= 0; } }
+        public string Manifeste
+        {
+            get
+            {
+                try
+                {
+                    if (Directory.Exists(Blobs))
+                    {
+                        FileInfo v2 = new DirectoryInfo(Blobs).GetFiles(Vodka.PrefixeManifesteV2 + "*.bin").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                        if (v2 != null) return v2.FullName;
+                    }
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+                return Path.Combine(Blobs, "warm-manifest-v1.bin");
+            }
+        }
         public string JournalJeu { get { return Path.Combine(Dossier, "logs", "play.log"); } }
 
         // Le fichier des touches que VODKA prend pour ce paquet quand on ne lui en donne pas un autre (mnk.rs,
@@ -148,9 +182,10 @@ namespace Hnh
         {
             get
             {
-                string pres = Path.Combine(Bin, "bindings.ini");
+                // (1.7.0) Ceux du dossier de la partie (D1) : celui du paquet, sauf « vodka » sur le PC principal.
+                string pres = Path.Combine(Donnees, "VODKA", "bindings.ini");
                 if (File.Exists(pres)) return pres;
-                string data = Path.Combine(Dossier, "data", "larp", "bindings.ini");
+                string data = Path.Combine(Donnees, "data", "larp", "bindings.ini");
                 return File.Exists(data) ? data : pres;
             }
         }
@@ -241,16 +276,18 @@ namespace Hnh
         // Les paquets cherchés, dans cet ordre : le premier prêt est celui par défaut, et le premier
         // trouvé est le paquet commun (D1). Sur le PC principal : la copie de référence, que joue
         // « GTA 6 » et où est sa partie ; sur les autres PC : outil\vodka, le paquet installé.
-        // (Revue 55, point 2.5 : le paquet installé par le launcher sur un autre PC est VODKA 0.6.3 tel qu'il
-        // est livré, fait par publier.ps1 -AutresPC depuis references-copie\vodka-0.6.3, sans BUILD.txt. Le
-        // jour où ce sera notre build, publier.ps1 y mettra BUILD.txt, et le nom et la version le diront.)
-        public const string NomPublie = "VODKA 0.6.3 (installé par le launcher)";
+        // (Revue 55, point 2.5 : le paquet installé par le launcher sur un autre PC est VODKA tel qu'il
+        // est livré, sans BUILD.txt, ou notre build, avec son BUILD.txt : le nom et la version le disent.)
+        // (1.7.0) La version de VODKA n'est plus écrite ici : elle est lue dans chaque paquet (VersionDe).
+        public const string NomPublie = "VODKA (installé par le launcher)";
         public const string NomPublieNotreBuild = "HNH build (installé par le launcher)";
-        public const string VersionLivree = "VODKA 0.6.3 (skuza), tel qu'il est livré";
+        public const string PrefixeManifesteV2 = "warm-manifest-v2-";
+        public static string NomVodka(string version) { return string.IsNullOrEmpty(version) ? "VODKA" : "VODKA " + version; }
+        public static string VersionLivree(string version) { return NomVodka(version) + " (skuza), tel qu'il est livré"; }
 
         static readonly string[][] Connus =
         {
-            new[] { "vodka", @"references-copie\vodka-0.6.3", "VODKA 0.6.3 d'origine (raccourci GTA 6)" },
+            new[] { "vodka", @"references-copie\vodka-0.6.3", "VODKA d'origine (raccourci GTA 6)" },
             new[] { "vodka-publie", @"outil\vodka", NomPublie },
             new[] { "hnh-vodka", @"outil\hnh-vodka", "HNH build (notre VODKA)" },
             // (1.6.1) « VODKA » téléchargé depuis GitHub à côté de HNH build (Builds.Vodka) : jamais le paquet commun (D1) ni
@@ -264,12 +301,69 @@ namespace Hnh
             return p != null && (p.Cle == "vodka" || p.Cle == "vodka-officiel") ? Builds.Vodka : Builds.Hnh;
         }
 
+        // (1.7.0) La version de VODKA d'un paquet : le premier titre « ## x.y.z » de VODKA\CHANGELOG.md (celui de la version
+        // livrée : « ## 0.7.1 - Particle fix, … ») ; sinon « VODKA x.y.z » sur la première ligne de BUILD.txt (notre build) ou
+        // de BASE-VODKA.txt ; « » si rien ne le dit.
+        static readonly Regex TitreVersion = new Regex(@"^##\s+v?(\d+\.\d+\.\d+)\b", RegexOptions.CultureInvariant);
+        static readonly Regex VodkaVersion = new Regex(@"VODKA\s+v?(\d+\.\d+\.\d+)\b", RegexOptions.CultureInvariant);
+        public static string VersionDe(string dossier)
+        {
+            try
+            {
+                string ch = Path.Combine(dossier, "VODKA", "CHANGELOG.md");
+                if (File.Exists(ch))
+                    using (var f = new FileStream(ch, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var r = new StreamReader(f, Encoding.UTF8))
+                        for (int i = 0; i < 400; i++)
+                        {
+                            string l = r.ReadLine();
+                            if (l == null) break;
+                            Match m = TitreVersion.Match(l);
+                            if (m.Success) return m.Groups[1].Value;
+                        }
+                foreach (string n in new[] { "BUILD.txt", "BASE-VODKA.txt" })
+                {
+                    string b = Path.Combine(dossier, n);
+                    if (!File.Exists(b)) continue;
+                    Match m = VodkaVersion.Match(File.ReadLines(b).FirstOrDefault() ?? "");
+                    if (m.Success) return m.Groups[1].Value;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            return "";
+        }
+
+        public static bool Memes(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+            catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        // (1.7.0) Le dossier que jouer.ps1 lance pour « vodka » (sa ligne « 'vodka' { $racine = … ») : un chemin entre
+        // apostrophes, ou « Join-Path $copie '<nom>' » (le dossier references-copie). null : ligne absente ou illisible.
+        static readonly Regex LigneVodkaDuBanc = new Regex(@"^\s*'vodka'\s*\{\s*\$racine\s*=\s*(?:'(?<chemin>[^']+)'|Join-Path\s+\$copie\s+'(?<nom>[^'\\/]+)')\s*;", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+        public static string ProgrammeDuBanc(string texteJouer, string racine)
+        {
+            if (string.IsNullOrEmpty(texteJouer)) return null;
+            Match m = LigneVodkaDuBanc.Match(texteJouer);
+            if (!m.Success) return null;
+            if (m.Groups["chemin"].Success) { string c = m.Groups["chemin"].Value; return Path.IsPathRooted(c) ? c : null; }
+            return Path.Combine(racine, "references-copie", m.Groups["nom"].Value);
+        }
+
         public static PaquetVodka Lire(string cle, string dossier, string nom)
         {
             var p = new PaquetVodka { Cle = cle, Dossier = dossier, Nom = nom, Reference = cle == "vodka", NotreBuild = cle == "hnh-vodka" };
             foreach (string rel in new[] { @"VODKA\vodka.exe", @"VODKA\launch-banc.ps1", @"VODKA\D3D12\D3D12Core.dll", "game-dir.txt" })
                 if (!File.Exists(Path.Combine(dossier, rel))) p.Manques.Add(rel);
             if (!Directory.Exists(Path.Combine(dossier, "VODKA", "shader-replace"))) p.Manques.Add(@"VODKA\shader-replace\");
+            // (1.7.0) Sans le runtime Visual C++ (ni à côté de vodka.exe, ni dans Windows), vodka.exe ne démarre pas : Windows
+            // afficherait une boîte d'erreur. Le paquet n'est pas prêt, et sa page donne le lien officiel de Microsoft.
+            if (File.Exists(Path.Combine(dossier, "VODKA", "vodka.exe")))
+            {
+                string vc = InstallUnClic.ManqueVc(Path.Combine(dossier, "VODKA"));
+                if (vc != null) { p.Manques.Add(vc); p.ManqueVc = true; }
+            }
             try
             {
                 if (File.Exists(p.FichierDossierJeu))
@@ -298,11 +392,15 @@ namespace Hnh
             }
             catch { }
             // Le paquet installé sur un autre PC : notre build seulement s'il a son BUILD.txt.
+            p.VersionVodka = VersionDe(dossier);
+            string vv = NomVodka(p.VersionVodka);
+            if (cle == "vodka" && nom == "VODKA d'origine (raccourci GTA 6)") p.Nom = vv + " d'origine (raccourci GTA 6)";
             if (cle == "vodka-publie" && p.Commit.Length > 0) { p.NotreBuild = true; p.Nom = NomPublieNotreBuild; }
-            p.Version = p.Reference ? VersionLivree
-                : p.Commit.Length > 0 ? "HNH build sur VODKA 0.6.3, commit " + p.Commit + (p.Compile.Length > 0 ? ", compilé le " + DateLisible(p.Compile) : "")
-                : cle == "vodka-publie" ? VersionLivree
-                : "HNH build sur VODKA 0.6.3 (BUILD.txt absent)";
+            else if (cle == "vodka-publie" && nom == NomPublie) p.Nom = vv + " (installé par le launcher)";
+            p.Version = p.Reference ? (p.Commit.Length > 0 ? vv + " (skuza), tel quel, compilé depuis son code (commit " + p.Commit + ")" : VersionLivree(p.VersionVodka))
+                : p.Commit.Length > 0 ? "HNH build sur " + vv + ", commit " + p.Commit + (p.Compile.Length > 0 ? ", compilé le " + DateLisible(p.Compile) : "")
+                : cle == "vodka-publie" || cle == "vodka-officiel" ? VersionLivree(p.VersionVodka)
+                : "HNH build sur " + vv + " (BUILD.txt absent)";
             return p;
         }
 
@@ -321,20 +419,29 @@ namespace Hnh
             if (string.IsNullOrEmpty(racine)) return e;
             try
             {
+                string jouer = Path.Combine(racine, "references-copie", "banc-larp131", "jouer.ps1"), texteJouer = null;
+                if (File.Exists(jouer))
+                {
+                    e.BancJouer = jouer;
+                    try { texteJouer = File.ReadAllText(jouer); e.DepartSur = texteJouer.IndexOf(MarqueDepartSur, StringComparison.OrdinalIgnoreCase) >= 0; } catch { e.DepartSur = false; }
+                }
                 foreach (string[] c in Connus)
                 {
                     string d = Path.Combine(racine, c[1]);
-                    if (EstUnPaquet(d)) e.Paquets.Add(Lire(c[0], d, c[2]));
+                    if (!EstUnPaquet(d)) continue;
+                    // (1.7.0) « vodka » sur le PC principal : le programme que lance jouer.ps1, la partie dans le dossier commun.
+                    string prog = c[0] == "vodka" ? ProgrammeDuBanc(texteJouer, racine) : null;
+                    if (prog != null && !Memes(prog, d) && EstUnPaquet(prog))
+                    {
+                        PaquetVodka pv = Lire(c[0], prog, c[2]);
+                        pv.DossierDonnees = d;
+                        e.Paquets.Add(pv);
+                    }
+                    else e.Paquets.Add(Lire(c[0], d, c[2]));
                 }
                 string victory = Path.Combine(racine, "outil", "victory.exe");
                 e.Secours = File.Exists(victory);
                 if (e.Secours) e.VersionSecours = Installation.VersionOutil(racine);
-                string jouer = Path.Combine(racine, "references-copie", "banc-larp131", "jouer.ps1");
-                if (File.Exists(jouer))
-                {
-                    e.BancJouer = jouer;
-                    try { e.DepartSur = File.ReadAllText(jouer).IndexOf(MarqueDepartSur, StringComparison.OrdinalIgnoreCase) >= 0; } catch { e.DepartSur = false; }
-                }
             }
             catch (Exception x) { e.Erreur = x.Message; Journal.Erreur("Lecture des paquets VODKA", x); }
             Choisir(e, baseChoisie);

@@ -418,6 +418,32 @@ FidelityFX SDK 2.4.0 : adresses, empreintes, tailles, signataires) sont dans
 marque `officiel` (refusés si leur Authenticode n'est pas bon), et marque `partage` les
 chemins de `OptionsPublication.CheminsDuPartage`.
 
+**1.7.0 (mission du 14 déc. 2026, paragraphe 7).** La release ne porte que nos fichiers : notre
+`vodka.exe`, notre `launch-banc.ps1`, `BUILD.txt`, `SOURCES.txt`, le texte de la GPL (`LICENSE`)
+et les notices de licence qui accompagnent `vodka.exe` (`licenses/`). Un fichier identique à un
+fichier de la release officielle de VODKA (`VodkaOfficiel`, écrit par `vodka-officiel.py` depuis
+`vodka-win64.zip` et son `SHA256SUMS.txt`) vient de cette release elle-même ; le runtime Visual C++
+n'est plus publié (chaque PC prend celui de Microsoft : le launcher donne son lien officiel, sur un
+clic). Une telle entrée s'écrit **sans** `source`, avec quatre champs que les launchers 1.6.x ne
+connaissent pas et laissent de côté :
+
+| Champ | Où | Sens |
+|---|---|---|
+| `vodka_url` | fichier | l'adresse de l'archive officielle : seulement sous `https://github.com/skuza-oss/vodka/releases/download/` (`SourcesOfficielles.PrefixeVodka`) |
+| `vodka_dans` | fichier | l'entrée de l'archive (`shader-replace/….dxil`, `CHANGELOG.md`, `vodka.exe`…) ; un même contenu a toujours la même entrée |
+| `vodka_sha256_archive` | fichier | l'empreinte de `vodka-win64.zip` (celle de son `SHA256SUMS.txt`) |
+| `vodka_taille_archive` | fichier | sa taille en octets |
+
+Un launcher 1.7.0 lit ces entrées comme `officiel` (archive téléchargée une fois, vérifiée, puis
+chaque entrée vérifiée par son empreinte ; VODKA ne signe pas ses programmes : pour cette origine
+seulement, un programme est admis sans signataire, tenu par les empreintes du manifeste signé). Un
+launcher 1.6.x, lui, lit encore le manifeste (une origine inconnue lui ferait tout refuser, sans
+mise à jour possible) : `launcher_minimum` vaut alors `1.7.0` (`Publication.LauncherReleaseVodka`),
+et il prend d'abord le nouveau launcher, seul, avant tout autre fichier. Une mise à jour ne retire
+pas d'un PC les trois DLL du runtime Visual C++ ni leur notice posées par une publication 1.6.x
+(`MajDepot.GardeSurCePc`). `--regle-33` (`OptionsSetup.Regle33`) refait une publication comme la
+1.6.1 (retour arrière).
+
 **Lecture par le launcher 1.6.0** (`DepotGitHub`, aucune écriture sur GitHub) :
 1. sans compte : `https://github.com/<dépôt>/releases/latest/download/hnh-publication.json`
    (l'étiquette de la release est lue dans la redirection), puis

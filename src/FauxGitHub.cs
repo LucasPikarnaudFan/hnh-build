@@ -1071,6 +1071,145 @@ namespace Hnh
                 Verif("« Un runtime ne se télécharge pas depuis sa source officielle »", e8.Etape == EtapeBuild.Echec && e8.Erreur == ErreurBuild.Autre && e8.Message.StartsWith("Un runtime ne se télécharge pas depuis sa source officielle", StringComparison.Ordinal), e8.ToString() + " ; " + e8.Detail);
                 Verif("ce runtime n'a été demandé qu'à sa source officielle, et à rien d'autre", vues9.Count(v => v.Chemin.Contains("license-absente")) >= 1 && faux.Liste("stockage").Skip(stock9).All(v => !v.Chemin.Contains(lic9.Sha256)), vues9.Count + " demande(s) aux sources officielles");
                 Verif("l'installation n'a pas bougé", Etat(racine2) == avant9 && MajDepot.Installee(racine2).M.Version == V8);
+
+                // ---------- (1.7.0, mission du 14 déc., paragraphe 7) Les fichiers officiels de VODKA, pris à sa release ----------
+                Titre("1.7.0 : fichiers officiels de VODKA pris à la release GitHub de son auteur (« vodka_url »), jamais à notre dépôt");
+                {
+                    const string W0 = "HNH-2026.12.13.10", W1 = "HNH-2026.12.14.1";
+                    // Une release de VODKA d'essai : deux textes et un shader au hasard (aucun programme : jamais d'exe factice).
+                    byte[] octChangelog = Encoding.UTF8.GetBytes("# Changelog\n\n## 0.7.1 - essai\n"), octShader = Alea(70000, 71), octLisez = Encoding.UTF8.GetBytes("VODKA, essai\n");
+                    var entreesV = new[] { new KeyValuePair<string, byte[]>("CHANGELOG.md", octChangelog), new KeyValuePair<string, byte[]>("shader-replace/0123456789abcdef.compute.dxil", octShader),
+                        new KeyValuePair<string, byte[]>("README.md", octLisez) };
+                    string zipV = Path.Combine(d, "vodka-release", "vodka-win64.zip");
+                    Directory.CreateDirectory(Path.GetDirectoryName(zipV));
+                    using (var z = new ZipArchive(new FileStream(zipV, FileMode.Create), ZipArchiveMode.Create))
+                        foreach (KeyValuePair<string, byte[]> kv in entreesV)
+                            using (Stream s = z.CreateEntry(kv.Key).Open()) s.Write(kv.Value, 0, kv.Value.Length);
+                    byte[] octZipV = File.ReadAllBytes(zipV);
+                    string urlV = SourcesOfficielles.PrefixeVodka + "v0.7.1/vodka-win64.zip";
+                    // (Comme GitHub : l'adresse de la release redirige vers son stockage.)
+                    string avantV = urlV.Substring("https://".Length), apresV = "release-assets.githubusercontent.com/essai-vodka/vodka-win64.zip";
+                    sc.Redirections[avantV] = apresV;
+                    sc.Officiels[apresV] = octZipV;
+                    Func<string, int, string, Publi> avecVodka = (version, graine, minimum) =>
+                    {
+                        Publi p = nouvelle(version, graine);
+                        foreach (KeyValuePair<string, byte[]> kv in entreesV)
+                        {
+                            FichierPublie f = Entree(p, "outil/vodka/VODKA/" + kv.Key, kv.Value, SourcesOfficielles.Officiel);
+                            f.Url = urlV; f.Dans = kv.Key; f.Sha256Archive = Sha(octZipV); f.TailleArchive = octZipV.Length; f.DeLaReleaseVodka = true;
+                        }
+                        p.M.LauncherMinimum = minimum;
+                        return p;
+                    };
+                    Publi w1 = avecVodka(W1, 1401, Appli.VersionTexte);
+                    string texteW1 = w1.M.Ecrire();
+                    ManifestePublication reluW = ManifestePublication.Lire(texteW1);
+                    Verif("écrits sans « source », avec « vodka_url », « vodka_dans », « vodka_sha256_archive » et « vodka_taille_archive » ; relus « officiel », de la release de VODKA ; pas des contenus pour GitHub",
+                        texteW1.Contains("\"vodka_url\": \"" + urlV + "\"") && texteW1.Contains("\"vodka_dans\": \"shader-replace/0123456789abcdef.compute.dxil\"") && !texteW1.Contains("\"url\": \"" + urlV)
+                        && reluW.Fichiers.Count(f => f.DeLaReleaseVodka) == 3 && reluW.Fichiers.Where(f => f.DeLaReleaseVodka).All(f => f.EstOfficiel && f.Url == urlV && f.Sha256Archive == Sha(octZipV) && f.TailleArchive == octZipV.Length && f.Signataire == null)
+                        && !reluW.ContenusPourGitHub().Any(f => f.DeLaReleaseVodka));
+                    // (Le manifeste est écrit indenté, un champ par ligne : chaque cas change le texte, ce qui est vérifié aussi.)
+                    string texteAutre = texteW1.Replace(urlV, "https://github.com/autre/vodka/releases/download/v0.7.1/vodka-win64.zip");
+                    string texteSource = texteW1.Replace("\"vodka_url\":", "\"source\": \"officiel\", \"vodka_url\":");
+                    string texteSansDans = System.Text.RegularExpressions.Regex.Replace(texteW1, "\"vodka_dans\": \"README\\.md\",\\s*", "");
+                    string refusAutre = Refus(() => ManifestePublication.Lire(texteAutre)), refusSource = Refus(() => ManifestePublication.Lire(texteSource)), refusDans = Refus(() => ManifestePublication.Lire(texteSansDans));
+                    Verif("refus : « vodka_url » hors des releases de VODKA ; avec une « source » ; sans « vodka_dans »",
+                        texteAutre != texteW1 && texteSource != texteW1 && texteSansDans != texteW1 && refusAutre != null && refusSource != null && refusDans != null,
+                        (refusAutre ?? "accepté") + " | " + (refusSource ?? "accepté") + " | " + (refusDans ?? "accepté"));
+
+                    // Un launcher plus ancien que « launcher_minimum » (comme une 1.6.x devant une publication de la 1.7.0) : seulement le nouveau launcher.
+                    Titre("1.7.0 : un launcher plus ancien que « launcher_minimum » (une 1.6.x devant la 1.7.0) ne prend que le nouveau launcher");
+                    Publi wAncien = avecVodka(W1, 1401, "99.0.0");
+                    Ranger(sc, wAncien, cleA, null);
+                    string racineA = Path.Combine(d, "installation-p7-ancien");
+                    int offA = faux.Liste("officiel").Count, stockA = faux.Liste("stockage").Count;
+                    EtatBuild ea = new TelechargementBuild(new OptionsBuild { BuildPourPcNeuf = true, Racine = racineA, Depot = Depot, Adresses = adresses, EchelleAttentes = 0.01, CoupureMaxSecondes = 20, LireJeton = () => null, OublierJeton = () => { } })
+                        .Executer(new Suivi(), CancellationToken.None);
+                    Verif("seul le nouveau launcher est téléchargé et posé ; rien de VODKA demandé, rien d'installé",
+                        File.Exists(P(racineA, Appli.NomExe)) && ShaF(P(racineA, Appli.NomExe)) == Sha(octLauncher) && MajDepot.Installee(racineA) == null && !File.Exists(P(racineA, "outil/vodka/VODKA/CHANGELOG.md"))
+                        && faux.Liste("officiel").Count == offA && faux.Liste("stockage").Skip(stockA).All(v => !wAncien.M.Fichiers.Any(f => !f.EstLauncher && v.Chemin.Contains(f.Sha256))), ea.ToString());
+
+                    Titre("1.7.0 : « Télécharger le build » sur un PC vierge : nos fichiers de GitHub, ceux de VODKA de sa release, les runtimes de leur source");
+                    Ranger(sc, w1, cleA, null);
+                    string racineN = Path.Combine(d, "installation-p7");
+                    int offN = faux.Liste("officiel").Count, stockN = faux.Liste("stockage").Count;
+                    EtatBuild en = new TelechargementBuild(new OptionsBuild { BuildPourPcNeuf = true, Racine = racineN, Depot = Depot, Adresses = adresses, EchelleAttentes = 0.01, CoupureMaxSecondes = 20, LireJeton = () => null, OublierJeton = () => { } })
+                        .Executer(new Suivi(), CancellationToken.None);
+                    List<RequeteFaux> offVues = faux.Liste("officiel").Skip(offN).ToList();
+                    Verif("installé ; les 3 fichiers de VODKA sortis de sa release, conformes", en.VersionInstallee == W1 && Ecarts(racineN, w1.M, f => !f.EstDuPartage).Count == 0
+                        && entreesV.All(kv => File.Exists(P(racineN, "outil/vodka/VODKA/" + kv.Key))), en.ToString() + " ; " + Dire(Ecarts(racineN, w1.M, f => !f.EstDuPartage)));
+                    Verif("la release de VODKA demandée à son adresse officielle (redirigée vers le stockage de GitHub), une archive pour ses 3 fichiers",
+                        offVues.Count(v => v.Chemin.Contains("skuza-oss/vodka/releases/download/v0.7.1/vodka-win64.zip")) >= 1 && offVues.Count(v => v.Chemin.Contains("essai-vodka/vodka-win64.zip")) == offVues.Count(v => v.Chemin.Contains("skuza-oss/vodka/releases/download/")),
+                        string.Join(", ", offVues.Select(v => v.Chemin)));
+                    Verif("aucun fichier de VODKA demandé à notre dépôt", faux.Liste("stockage").Skip(stockN).All(v => !w1.M.Fichiers.Any(f => f.DeLaReleaseVodka && v.Chemin.Contains(f.Sha256))));
+
+                    // La release de VODKA absente (404), puis différente (empreinte de l'archive fausse) : arrêt, rien ne change.
+                    Titre("1.7.0 : la release de VODKA absente (404), puis changée (empreinte fausse) : arrêt, rien ne change, aucun secours ailleurs");
+                    sc.Officiels.TryRemove(apresV, out byte[] gardee);
+                    Publi w2 = avecVodka("HNH-2026.12.14.2", 1402, Appli.VersionTexte);
+                    foreach (FichierPublie f in w2.M.Fichiers.Where(x => x.DeLaReleaseVodka && x.Dans == "README.md"))
+                    {
+                        // (Un autre README.md : la nouvelle version doit retélécharger l'archive.)
+                        byte[] autre = Encoding.UTF8.GetBytes("VODKA, essai, autre version\n");
+                        w2.Octets.Remove(f.Sha256);
+                        f.Sha256 = Sha(autre); f.Taille = autre.Length;
+                        w2.Octets[f.Sha256] = autre;
+                    }
+                    Ranger(sc, w2, cleA, null);
+                    string avantW2 = Etat(racineN);
+                    int stock2 = faux.Liste("stockage").Count;
+                    Func<EtatBuild> essaiW2 = () => new TelechargementBuild(new OptionsBuild { BuildPourPcNeuf = true, Racine = racineN, Depot = Depot, Adresses = adresses, EchelleAttentes = 0.01, CoupureMaxSecondes = 20, LireJeton = () => null, OublierJeton = () => { } })
+                        .Executer(new Suivi(), CancellationToken.None);
+                    EtatBuild e2 = essaiW2();
+                    Verif("404 : « " + TelechargementBuild.TexteReleaseVodka + " » ; rien demandé à notre dépôt pour VODKA ; l'installation n'a pas bougé", e2.Etape == EtapeBuild.Echec && e2.Message == TelechargementBuild.TexteReleaseVodka
+                        && faux.Liste("stockage").Skip(stock2).All(v => !w2.M.Fichiers.Any(f => f.DeLaReleaseVodka && v.Chemin.Contains(f.Sha256))) && Etat(racineN) == avantW2 && MajDepot.Installee(racineN).M.Version == W1, e2.ToString() + " ; " + e2.Detail);
+                    sc.Officiels[apresV] = Alea(octZipV.Length, 72);
+                    e2 = essaiW2();
+                    Verif("archive changée : « fichier abîmé à chaque fois », arrêt ; l'installation n'a pas bougé", e2.Etape == EtapeBuild.Echec && e2.Erreur == ErreurBuild.FichierAbime
+                        && Etat(racineN) == avantW2 && MajDepot.Installee(racineN).M.Version == W1, e2.ToString() + " ; " + e2.Detail);
+                    sc.Officiels[apresV] = octZipV;
+
+                    // Un PC en 1.6.x : le runtime Visual C++ (règle 33) à côté de vodka.exe. La 1.7.0 ne le publie plus : il reste sur ce PC.
+                    Titre("1.7.0 : mise à jour d'un PC en 1.6.x qui a le runtime Visual C++ à côté de vodka.exe : il reste ; puis retour arrière");
+                    string redistV = Setup.TrouverRedistVc();
+                    if (redistV != null && InstallUnClic.RuntimeVodka.All(n => File.Exists(Path.Combine(redistV, n))))
+                    {
+                        string racineM = Path.Combine(d, "installation-p7-maj");
+                        Publi w0 = nouvelle(W0, 1400);
+                        // (Copies des DLL de Visual Studio, comme le pack d'une 1.6.x ; elles ne sont jamais chargées ici.)
+                        foreach (string n in InstallUnClic.RuntimeVodka) Entree(w0, "outil/vodka/VODKA/" + n, File.ReadAllBytes(Path.Combine(redistV, n)));
+                        Entree(w0, "outil/vodka/VODKA/licenses/" + Publication.NoticeVc, Encoding.UTF8.GetBytes("Runtime Microsoft Visual C++ (essai)\r\n"));
+                        Ranger(sc, w0, cleA, null);
+                        var tbM = new TelechargementBuild(new OptionsBuild { BuildPourPcNeuf = true, Racine = racineM, Depot = Depot, Adresses = adresses, EchelleAttentes = 0.01, CoupureMaxSecondes = 20, LireJeton = () => null, OublierJeton = () => { } });
+                        EtatBuild em = tbM.Executer(new Suivi(), CancellationToken.None);
+                        Func<bool> vcLa = () => InstallUnClic.RuntimeVodka.All(n => File.Exists(P(racineM, "outil/vodka/VODKA/" + n))) && File.Exists(P(racineM, "outil/vodka/VODKA/licenses/" + Publication.NoticeVc));
+                        Verif("la publication d'une 1.6.x en place (" + W0 + "), avec le runtime Visual C++ à côté de vodka.exe", em.VersionInstallee == W0 && vcLa(), em.ToString());
+                        Ranger(sc, w1, cleA, null);
+                        em = tbM.Executer(new Suivi(), CancellationToken.None);
+                        Verif("mise à jour vers " + W1 + " : les fichiers de VODKA de sa release en place ; le runtime Visual C++ et sa notice restent sur ce PC",
+                            em.VersionInstallee == W1 && Ecarts(racineM, w1.M, f => !f.EstDuPartage).Count == 0 && vcLa(), em.ToString() + " ; " + Dire(Ecarts(racineM, w1.M, f => !f.EstDuPartage)));
+                        Verif("version précédente gardée (retour possible vers " + W0 + ")", em.RetourPossible && em.VersionPrecedente == W0, em.VersionPrecedente);
+                        int vuesR = faux.Vues.Count;
+                        em = tbM.RevenirEnArriere(CancellationToken.None);
+                        Verif("retour arrière sans réseau : " + W0 + " de nouveau en place, conforme ; les fichiers de VODKA de la 1.7.0 retirés ; le runtime Visual C++ là",
+                            em.VersionInstallee == W0 && Ecarts(racineM, w0.M, f => !f.EstDuPartage).Count == 0 && faux.Vues.Count == vuesR && !File.Exists(P(racineM, "outil/vodka/VODKA/CHANGELOG.md")) && vcLa(), em.ToString());
+                        em = tbM.Executer(new Suivi(), CancellationToken.None);
+                        Verif("puis de nouveau " + W1, em.VersionInstallee == W1 && Ecarts(racineM, w1.M, f => !f.EstDuPartage).Count == 0 && vcLa(), em.ToString());
+                        // Le plan seulement (rien n'est posé ; aucun exe dans l'arbre d'essai) : une publication dont vodka.exe vient de la
+                        // release de VODKA (« VODKA » 0.7.1, compilé avec un Visual C++ plus récent) retire ces DLL et leur notice.
+                        ManifestePublication avecExeOfficiel = ManifestePublication.Lire(w1.M.Ecrire());
+                        avecExeOfficiel.Fichiers.Add(new FichierPublie { Chemin = "outil/vodka/VODKA/vodka.exe", Taille = 28000000, Sha256 = Sha(Encoding.UTF8.GetBytes("vodka.exe de la release, essai")), Classe = "a-nous",
+                            Source = SourcesOfficielles.Officiel, Url = urlV, Dans = "vodka.exe", Sha256Archive = Sha(octZipV), TailleArchive = octZipV.Length, DeLaReleaseVodka = true });
+                        PlanMaj planOff = MajDepot.Planifier(racineM, avecExeOfficiel, MajDepot.Installee(racineM).M, null, null, CancellationToken.None);
+                        PlanMaj planNotre = MajDepot.Planifier(racineM, MajDepot.Installee(racineM).M, MajDepot.Installee(racineM).M, null, null, CancellationToken.None);
+                        var retiresOff = planOff.Etapes.Where(x => x.Action == ActionMaj.Retirer).Select(x => Path.GetFileName(x.Chemin)).ToList();
+                        Verif("à côté d'un vodka.exe de la release de VODKA, le runtime Visual C++ et sa notice partent (plan) ; à côté du nôtre, ils restent",
+                            InstallUnClic.RuntimeVodka.All(n => retiresOff.Contains(n)) && retiresOff.Contains(Publication.NoticeVc) && !MajDepot.GarderVc(avecExeOfficiel) && MajDepot.GarderVc(w1.M)
+                            && !planNotre.Etapes.Any(x => x.Action == ActionMaj.Retirer) && vcLa(), "retirés : " + string.Join(", ", retiresOff));
+                    }
+                    else Verif("mise à jour d'un PC en 1.6.x (sautée : pas de runtime Visual C++ de Visual Studio sur ce PC)", false);
+                }
             }
             catch (Exception e)
             {

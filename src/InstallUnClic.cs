@@ -172,6 +172,7 @@ namespace Hnh
         public readonly List<string> Prerequis = new List<string>();
         public readonly List<string> Raccourcis = new List<string>();
         public double Secondes;
+        public bool RuntimeVcManque;           // (1.7.0) le runtime Visual C++ de Microsoft manque : le bouton de son lien officiel
     }
 
     static class InstallUnClic
@@ -432,8 +433,10 @@ namespace Hnh
                 // ---------- 5. Les prérequis ----------
                 commencer(5);
                 List<string> manques;
-                r.Prerequis.AddRange(Prerequis(dest, out manques));
-                if (manques.Count > 0) throw new InstallRefusee("Il manque " + string.Join(" ; ", manques) + ".", "Suis ce qui est dit, puis clique « Réessayer ».");
+                bool vcManque;
+                r.Prerequis.AddRange(Prerequis(dest, out manques, out vcManque));
+                r.RuntimeVcManque = vcManque;
+                if (manques.Count > 0) throw new InstallRefusee("Il manque " + string.Join(" ; ", manques) + ".", vcManque ? ConseilVc : "Suis ce qui est dit, puis clique « Réessayer ».");
                 dire(5, "tout est là (" + string.Join(" ; ", r.Prerequis) + ").");
                 finir(5);
 
@@ -647,8 +650,56 @@ namespace Hnh
         // n'est publié.)
         internal static string ApporteParHnh { get { return "HNH build l'apporte normalement à côté de vodka.exe ; clique « Réessayer » et, si ça recommence, " + (EntrePc.Permis ? "préviens la personne du PC qui partage : HNH build rangé sur ce PC-là est incomplet" : "crée un rapport (onglet « Rapport ») et envoie-le à la personne qui s'occupe de HNH build : HNH build installé ici est sans doute incomplet"); } }
 
+        // (1.7.0, paragraphe 7) Le runtime Visual C++ n'est plus publié par HNH build : celui de Windows, installé depuis le lien
+        // officiel de Microsoft (programme d'installation vc_redist.x64.exe de Microsoft, versions 2015 à 2026 ; vérifié le
+        // 14 déc. 2026 : aka.ms/vc14 mène à download.visualstudio.microsoft.com). Le launcher n'ouvre ce lien que sur un clic de
+        // la personne de ce PC, dans son navigateur ; il ne télécharge ni n'installe rien lui-même. Un PC qui a déjà les trois
+        // DLL à côté de notre vodka.exe (publications 1.6.x) les garde : une mise à jour ne les retire pas (MajDepot.GardeSurCePc) ;
+        // à côté du vodka.exe officiel de VODKA, compilé avec un Visual C++ plus récent, elles partent (MajDepot.GarderVc).
+        public const string LienVcRedist = "https://aka.ms/vc14/vc_redist.x64.exe";
+        public const string BoutonVc = "Télécharger le runtime Visual C++ chez Microsoft";
+        internal const string ConseilVc = "Le runtime Visual C++ de Microsoft manque sur ce PC. Avec ton accord, le bouton « " + BoutonVc + " » ouvre son lien officiel dans ton navigateur (vc_redist.x64.exe, de Microsoft) : lance-le, installe, puis clique « Réessayer ».";
+        static readonly Version VcPlancher = new Version(14, 44);
+
+        // La version du runtime Visual C++ qu'il faut à ce vodka.exe : celle de son éditeur de liens (en-tête PE), au moins 14.44.
+        public static Version VcMinimum(string exe)
+        {
+            try
+            {
+                using (var f = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var b = new byte[1024];
+                    int n = f.Read(b, 0, b.Length);
+                    if (n < 0x40) return VcPlancher;
+                    int pe = BitConverter.ToInt32(b, 0x3C);
+                    if (pe <= 0 || pe + 28 > n || b[pe] != 'P' || b[pe + 1] != 'E') return VcPlancher;
+                    var v = new Version(b[pe + 26], b[pe + 27]);
+                    return v.Major == 14 && v > VcPlancher ? v : VcPlancher;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return VcPlancher; }
+        }
+
+        // (1.7.0) Ce qui manque à ce vodka.exe pour démarrer côté Visual C++ : null s'il a ce qu'il lui faut (les trois DLL à côté
+        // de lui, ou le runtime de Windows assez récent) ; sinon la phrase (sans conseil).
+        public static string ManqueVc(string dossierVodka)
+        {
+            if (RuntimeVodka.All(n => File.Exists(Path.Combine(dossierVodka, n)))) return null;
+            Version min = VcMinimum(Path.Combine(dossierVodka, "vodka.exe"));
+            Version vc = RuntimeVcEssai != null ? RuntimeVcEssai() : RuntimeVcWindows();
+            if (vc != null && vc >= min) return null;
+            return "le runtime Visual C++ de Microsoft, x64, version " + min.Major + "." + min.Minor + " ou plus récente (" + (vc != null ? "ce PC a la " + vc + ", trop ancienne" : "absent de ce PC") + ")";
+        }
+
         public static List<string> Prerequis(string dest, out List<string> manques)
         {
+            bool vc;
+            return Prerequis(dest, out manques, out vc);
+        }
+
+        public static List<string> Prerequis(string dest, out List<string> manques, out bool vcManque)
+        {
+            vcManque = false;
             var bons = new List<string>();
             manques = new List<string>();
             // Windows 10 ou 11, 64 bits.
@@ -670,9 +721,10 @@ namespace Hnh
             {
                 bool aCote = RuntimeVodka.All(n => File.Exists(Path.Combine(dossierVodka, n)));
                 Version vc = RuntimeVcEssai != null ? RuntimeVcEssai() : RuntimeVcWindows();
+                string manqueVc = ManqueVc(dossierVodka);
                 if (aCote) bons.Add("runtime Visual C++ à côté de VODKA");
-                else if (vc != null && vc >= new Version(14, 44)) bons.Add("runtime Visual C++ " + vc + " de Windows");
-                else manques.Add("le runtime Visual C++ 2015-2022 x64 (" + (vc != null ? "version " + vc + " trop ancienne" : "absent") + ") : " + ApporteParHnh);
+                else if (manqueVc == null) bons.Add("runtime Visual C++ " + vc + " de Windows");
+                else { manques.Add(manqueVc); vcManque = true; }
                 if (File.Exists(Path.Combine(dossierVodka, "D3D12", "D3D12Core.dll"))) bons.Add("DirectX 12 Agility SDK");
                 else manques.Add("DirectX 12 Agility SDK (outil\\vodka\\VODKA\\D3D12\\D3D12Core.dll) : " + ApporteParHnh);
                 bons.Add("DirectStorage inutile (vodka.exe ne l'utilise pas)");
@@ -680,7 +732,7 @@ namespace Hnh
             return bons;
         }
 
-        static Version RuntimeVcWindows()
+        internal static Version RuntimeVcWindows()
         {
             try
             {
