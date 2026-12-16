@@ -15,8 +15,8 @@ Il faut une carte graphique NVIDIA et environ 220 Go de libre sur le disque choi
 
 Dans le launcher, carte « Version du jeu » :
 
-- **HNH build** : notre build basé sur VODKA 0.7.1, avec nos améliorations. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
-- **VODKA** : VODKA 0.7.1 officiel, tel que son auteur le publie. Un clic le télécharge depuis la release officielle de VODKA (la page GitHub de son auteur), à côté de HNH build.
+- **HNH build** : notre build basé sur VODKA 0.7.6, avec nos améliorations. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
+- **VODKA** : VODKA 0.7.6 officiel, tel que son auteur le publie. Un clic le télécharge depuis la release officielle de VODKA (la page GitHub de son auteur), à côté de HNH build.
 
 Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
 
