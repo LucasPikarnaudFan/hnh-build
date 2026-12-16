@@ -283,19 +283,28 @@ namespace Hnh
         // préréglages coupés, ReglagesAppli.ConfigAuto).
         public ConfigPc Config;
         public bool PrereglagesCoupes;
+        // (1.7.2, revue 1.7.1 m3) Le banc déjà vu dans cette installation (reglages.json, « banc_vu », posé par
+        // Horizon.LireVodka) : le banc rangé ou déplacé ne fait pas passer le PC du banc pour un autre PC.
+        public bool BancVu;
 
         public bool ModeVodka { get { return Actif != null; } }
 
         // (1.7.1) Le PC du banc (le PC principal) : rien de la config n'y est appliqué ni écrit ; il reste en GROSSE, avec
         // le profil verrouillé de ses parties mesurées.
-        public bool PcDuBanc { get { return BancJouer.Length > 0; } }
+        // (1.7.2) Deux gardes : jouer.ps1 là, ou déjà vu dans cette installation (BancVu). Les parties mesurées, elles,
+        // demandent jouer.ps1 (PartieMesuree).
+        public bool PcDuBanc { get { return BancJouer.Length > 0 || BancVu; } }
 
         // (1.7.1) Les préréglages de ce PC passés au jeu pour ce paquet (K4, paragraphes 2 et 3) : HNH build seulement
         // (« VODKA » reste tel que son auteur le publie), jamais sur le PC du banc, et rien après « réglages d'origine ».
         public List<string> Prereglages(PaquetVodka p)
         {
             if (Config == null || PrereglagesCoupes || PcDuBanc || p == null || Vodka.BuildDe(p) != Builds.Hnh) return new List<string>();
-            return new List<string>(Config.Variables);
+            // (1.7.2, chantier C6) Le niveau d'abord (LARP_HNH_PREREGLAGE, les trois configs seulement), puis K4.
+            var l = new List<string>();
+            if (Config.VariablePrereglage.Length > 0) l.Add(Config.VariablePrereglage);
+            l.AddRange(Config.Variables);
+            return l;
         }
         public PaquetVodka De(string cle) { return Paquets.FirstOrDefault(p => p.Cle == cle); }
 
@@ -562,7 +571,7 @@ namespace Hnh
         //    (Get-SerieEnCours et Get-Refus).
         public static Func<List<string>> CeQuiTourneEssai;
 
-        static readonly Regex NomDuJeu = new Regex(@"^(vodka|victory|larp|game_scarlett_master)\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex NomDuJeu = new Regex(@"^(vodka|victory|larp|larp-coop|game_scarlett_master)\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         static readonly Regex LigneDuBanc = new Regex(@"(^|[\\/""'\s])(jouer\.ps1|lancer-suivant\.(ps1|cmd)|preparer-banc\.ps1|lancer-tout\.cmd|LANCER-LE-BANC\.cmd)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         static readonly Regex Simulation = new Regex(@"[-/]simuler", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

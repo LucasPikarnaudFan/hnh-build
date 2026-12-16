@@ -43,6 +43,9 @@
 #     seul, une autre derniere release, une autre publication de ce nom rangee) : refusee avant tout envoi, -Simuler le
 #     dit (code 1) ; le bon ordre : publiee avec --latest, relue comme la derniere, rangee dans -Racine ; relancee :
 #     rien de plus.
+# 14. (14 dec.) les chemins de ce PC (controle-chemins.py) : 4 ter propre (l'instantane, l'exe, les notes ; les chemins
+#     voulus du launcher comptes a part) ; une publication dont un contenu "depot" porte un chemin de ce PC (fait au
+#     lancement de l'essai : ce fichier n'en porte pas) est refusee a l'etape 5 bis, et rien ne va sur GitHub.
 # Apres le cas 5 : P2 (revue 68), la marche "Nouvelle version" a les memes gestes, mot pour mot, aux 4 endroits ou
 # on la lit sur un autre PC (la carte du launcher, LISEZMOI.html, les notes de la release, outil\gh\README-depot.md) ; P5,
 # l'instantane porte LICENSE (le texte de VODKA, a l'octet pres) et le README.md de outil\gh\README-depot.md.
@@ -798,6 +801,25 @@ Verif ((Test-Path -LiteralPath $range13) -and (Empreinte $range13) -eq (Empreint
 $up13 = @(Trace | Where-Object { $_ -like 'release | upload | v1.6.1 |*' }).Count
 $r = Publier '13h-reprise' (@('-Version', '1.6.1', '-Publication', $p21) + $communs13)
 Verif ($r.Code -eq 0 -and $r.Texte -match 'porte deja la publication HNH-2026\.12\.13\.21 \(reprise\)' -and @(Trace | Where-Object { $_ -like 'release | upload | v1.6.1 |*' }).Count -eq $up13 -and (Derniere-Release) -eq 'v1.6.1' -and $r.Texte -match '6e\. publication deja rangee') ('13h. relancee : rien de plus, toujours la derniere, deja rangee (code ' + $r.Code + ')')
+
+# 14. (14 dec.) Les chemins de ce PC (controle-chemins.py), dans une autre racine (-Racine) et une 1.6.2.
+$racine14 = Join-Path $dossier 'racine-14'
+New-Item -ItemType Directory -Force (Join-Path $racine14 'maj-hnh\publications-github') | Out-Null
+$communs14 = $communs + @('-Racine', $racine14)
+$vide14 = Join-Path $dossier 'publications-1.6.2\vide'
+New-Item -ItemType Directory -Force $vide14 | Out-Null
+$r = Publier '14a-exe-1.6.2' (@('-Version', '1.6.2', '-Publication', $vide14) + $communs14)
+$rap14 = Dernier-Rapport '1.6.2'
+$exe14 = if ($rap14) { Join-Path $rap14.FullName 'HNH Launcher.exe' } else { '' }
+if (-not $exe14 -or -not (Test-Path -LiteralPath $exe14)) { Fatal 'cas 14 : pas d exe 1.6.2 dans les rapports' }
+Verif ($r.Code -eq 1 -and $r.Texte -match '4 ter\. chemins de ce PC \(controle-chemins\.py\) : code 0 ; VERDICT : PROPRE' -and $r.Texte -match 'pas de publication \(hnh-publication\.json\)') ('14a. 4 ter : l instantane, l exe et les notes sans chemin de ce PC ; puis refus faute de manifeste (' + $r.Code + ')')
+$p14 = Join-Path $dossier 'publications-1.6.2\HNH-2026.12.13.30'
+$chemin14 = 'D' + ':\HNH-code\essai\notes.txt'
+Ecrire-Publication $p14 'HNH-2026.12.13.30' '' @(@('HNH Launcher.exe', [IO.File]::ReadAllBytes($exe14), 'depot'), @('outil/vodka/VODKA/notes.txt', $utf8.GetBytes("Notes : $chemin14`n"), 'depot'))
+$main14 = Ref $nu 'refs/heads/main'
+$r = Publier '14b-chemin-dans-la-publication' (@('-Version', '1.6.2', '-Publication', $p14) + $communs14)
+Verif ($r.Code -eq 1 -and $r.Texte -match '5 bis\. chemins de ce PC dans la publication \(controle-chemins\.py\) : code 1' -and $r.Texte -match '\(outil/vodka/VODKA/notes\.txt\) : <lecteur>:\\HNH-code, 1 fois' -and $r.Texte -match 'un chemin de ce PC dans la publication') ('14b. un contenu "depot" avec un chemin de ce PC : refuse a l etape 5 bis (' + $r.Code + ')')
+Verif ((Ref $nu 'refs/tags/v1.6.2') -eq '' -and $null -eq (Release 'v1.6.2') -and (Ref $nu 'refs/heads/main') -eq $main14) '14b. rien sur GitHub : ni tag v1.6.2, ni release, main inchange'
 
 # Partout.
 $fuites = @()

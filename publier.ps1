@@ -18,6 +18,10 @@
 # Les mots interdits (1.5.2, tache 95 du 13 dec. 2026) : controle-noms.py, a cote de ce script, relit l'instantane
 # (avec son historique quand son parent est le main de GitHub), l'exe, les notes et la publication avant sa copie et
 # avant son envoi : un seul mot trouve, et rien n'est ecrit sur GitHub ni range dans maj-hnh\publications-github.
+# (14 dec.) Les chemins de ce PC : controle-chemins.py, a cote de ce script, relit l'instantane (le depot du launcher),
+# l'exe, les notes, puis chaque fichier de la publication et l'archive des sources (programmes compris, membres des
+# .zip), en ASCII comme en UTF-16 : Users\<compte>, <lecteur>:\HNH-code, et <lecteur>:\GTA6-PC hors des chemins voulus
+# du launcher (son exe, son depot). Un seul trouve, et rien n'est ecrit sur GitHub.
 # 1.6.0 (T3) : la publication passe aussi par l'audit (--publication ; --sources pour le code source de vodka.exe).
 # Refus (plan H2) : un fichier "partage" qui change ou s'ajoute par rapport a la publication precedente : "un fichier
 # tire du jeu a change : il faut le correctif (plan H2)". vodka.exe (GPL-3.0) ne part qu'avec son code source
@@ -49,6 +53,12 @@
 #                      -UrlEssai, la seule facon d'essayer la release de la publication (sans elle, un essai fait la
 #                      release du launcher seul, comme en 1.5.2)
 #   -Sources <archive .zip>  le code source correspondant de vodka.exe (GPL-3.0), joint a la release
+#   -Coop <dossier>    (1.8.0) la forme "avec archives" du coop a 4 joueurs, SEULEMENT si le joueur l'a dit : le pack
+#                      ecrit par "HNH Launcher.exe" --preparer-coop (preparer-release.ps1 -AvecArchives). Ses archives
+#                      d'origine (le mod et sa source correspondante, toujours ensemble : GPL) ne passent que par leur
+#                      empreinte exacte, ecrite ici ; COOP-SOURCES.txt et la liste signee du coop partent avec elles.
+#                      -CoopAvecLarpCity : le dossier porte aussi l'archive de LarpCity (question a part). Sans -Coop,
+#                      la forme par defaut ("sans archive tierce") : rien du coop dans la release.
 #   -Paquet, -Licences, -Racine, -Depot, -Rapports : voir param() ; -Depot vient par defaut de
 #                      outil\gh\connexion-faite.txt (ligne "depot :")
 #   -UrlEssai file:///<depot nu>   ESSAIS SEULEMENT (essai-publier.ps1) : un depot local a la place de GitHub,
@@ -91,17 +101,20 @@ param(
     [string]$VodkaOfficiel = '',
     [switch]$Regle33,
     [string]$Exe = '',
-    [string]$Commit = ''
+    [string]$Commit = '',
+    [string]$Coop = '',
+    [switch]$CoopAvecLarpCity
 )
 $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
 $audit = 'C:\GTA6-PC\tools\audit-depot.py'
 $controleNoms = Join-Path $ici 'controle-noms.py'
+$controleChemins = Join-Path $ici 'controle-chemins.py'
 $vraiGh = 'C:\GTA6-PC\outil\gh\bin\gh.exe'
 $vraiGhConfig = 'C:\GTA6-PC\outil\gh\config'
 $vraisRapports = 'C:\GTA6-PC\journal\atelier\launcher\publications'
 $readmeDepot = 'C:\GTA6-PC\outil\gh\README-depot.md'
-$coAuteur = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+$coAuteur = 'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>'
 $script:journal = ''
 $script:reprise = ''
 $script:Sortie = @()
@@ -216,6 +229,16 @@ function Controle-Noms([string[]]$quoi) {
     foreach ($l in @($script:Sortie)) { if ([string]$l -like 'TROUVE*' -or [string]$l -like 'ERREUR*') { Dire ('   ' + $l) } }
     $script:VerdictNoms = [string](@($script:Sortie | Where-Object { [string]$_ -like 'VERDICT*' }) | Select-Object -Last 1)
     if (-not $script:VerdictNoms) { $script:VerdictNoms = 'pas de verdict (code ' + $c + ')' + $(if (@($script:Erreurs).Count) { ' : ' + ((@($script:Erreurs) | Select-Object -First 2) -join ' | ') } else { '' }) }
+    return $c
+}
+
+# (14 dec.) Les chemins de ce PC : controle-chemins.py. Rend son code (0 rien trouve, 1 un chemin trouve ou une archive
+# illisible, 2 erreur) ; les lignes TROUVE, BLOQUE et ERREUR vont a l'ecran, et $script:VerdictChemins garde la ligne VERDICT.
+function Controle-Chemins([string[]]$quoi) {
+    $c = Lancer 'py' (@('-3', '-I', '-X', 'utf8', '-B', $controleChemins) + $quoi) -Muet
+    foreach ($l in @($script:Sortie)) { if ([string]$l -like 'TROUVE*' -or [string]$l -like 'BLOQUE*' -or [string]$l -like 'ERREUR*') { Dire ('   ' + $l) } }
+    $script:VerdictChemins = [string](@($script:Sortie | Where-Object { [string]$_ -like 'VERDICT*' }) | Select-Object -Last 1)
+    if (-not $script:VerdictChemins) { $script:VerdictChemins = 'pas de verdict (code ' + $c + ')' + $(if (@($script:Erreurs).Count) { ' : ' + ((@($script:Erreurs) | Select-Object -First 2) -join ' | ') } else { '' }) }
     return $c
 }
 
@@ -395,7 +418,51 @@ function Plan-Publication([string]$exeArg, [string]$tempArg, [string]$resultatAr
 trap { Arreter ('erreur : ' + $_.Exception.Message) }
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { Arreter "version illisible : $Version (attendu : 1.5.1)" }
+# (1.8.0) Le pack du coop a 4 joueurs, forme "avec archives" (-Coop) : ce que la release porterait de plus. Les archives
+# d'origine ne sont admises que par leur empreinte exacte (revue de securite du mod, 15 dec. 2026, C1 : une seule
+# version, la 1.1.0) : audit-depot.py refuse toute archive dans une release (D6) et ne les voit donc pas ; c'est une
+# derogation, a la decision du joueur. Le mod part toujours avec sa source correspondante (GPL-3.0, C4). Rend la liste
+# (Nom, Fichier, Taille, Quoi, Sha), ou arrete.
+$script:coopArchives = @(
+    @{ Sha = 'd0de64e46e6bf94604fb63b93d0cbfb317afed0f3459c5cfbc023a9eb6982220'; Taille = 8591389; Role = 'mod'; Quoi = '4PlayersCoop-v1.1.0-Windows-x64.zip (archive d''origine du mod)' },
+    @{ Sha = 'ec066c88432460f7bdad643d4012c275e16d980a36bfcebdeb80ce75ab67ff91'; Taille = 47670757; Role = 'source'; Quoi = '4PlayersCoop-v1.1.0-Corresponding-Source.zip (source correspondante du mod)' },
+    @{ Sha = 'fedad17e1312dbd43ced5534c3f766c4b52fd7abc42a477ed6ff1cb60e022f67'; Taille = 133985603; Role = 'base'; Quoi = 'larp-v1.2.4-windows-FULL.zip (archive d''origine de LarpCity)' }
+)
+function Lire-Coop([string]$dossier, [string]$suite) {
+    if (-not (Test-Path -LiteralPath $dossier -PathType Container)) { Arreter "-Coop : dossier introuvable : $dossier ; $suite" }
+    $l = New-Object System.Collections.Generic.List[object]
+    $admis = @{}
+    foreach ($a in $script:coopArchives) {
+        if ($a.Role -eq 'base' -and -not $CoopAvecLarpCity) { continue }
+        $f = Join-Path $dossier $a.Sha
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { Arreter ('-Coop : manque ' + $a.Quoi + " ; $suite") }
+        if ((Get-Item -LiteralPath $f).Length -ne [long]$a.Taille -or (Sha-Fichier $f) -ne $a.Sha) { Arreter ('-Coop : ' + $a.Quoi + " n'a pas la taille ou l'empreinte attendue ; $suite") }
+        $l.Add([pscustomobject]@{ Nom = $a.Sha; Fichier = $f; Taille = [long]$a.Taille; Quoi = $a.Quoi; Sha = $a.Sha })
+        $admis[$a.Sha] = $true
+    }
+    foreach ($n in @('COOP-SOURCES.txt', 'hnh-coop-4joueurs.sig', 'hnh-coop-4joueurs.json')) {
+        $f = Join-Path $dossier $n
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { Arreter "-Coop : manque $n ; $suite" }
+        if ((Get-Item -LiteralPath $f).Length -gt 65536) { Arreter "-Coop : $n est trop gros ; $suite" }
+        $quoi = $(if ($n -like '*.sig') { 'signature de la liste du coop' } elseif ($n -like '*.json') { 'liste du coop' } else { 'origines, licences et code source du coop' })
+        $l.Add([pscustomobject]@{ Nom = $n; Fichier = $f; Taille = (Get-Item -LiteralPath $f).Length; Quoi = $quoi; Sha = (Sha-Fichier $f) })
+        $admis[$n] = $true
+    }
+    $trop = @(Get-ChildItem -LiteralPath $dossier -Force | Where-Object { -not $admis.ContainsKey($_.Name) })
+    if ($trop.Count -gt 0) { Arreter ('-Coop : ' + $trop.Count + ' fichier(s) de trop dans le dossier (' + (($trop | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ') + ") ; $suite") }
+    # La liste du coop annonce exactement les archives du dossier, ni plus ni moins.
+    $j = $null
+    try { $j = [IO.File]::ReadAllText((Join-Path $dossier 'hnh-coop-4joueurs.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { Arreter "-Coop : liste du coop illisible ; $suite" }
+    $dit = @(@($j.archives) | Where-Object { $_.release } | ForEach-Object { [string]$_.sha256 } | Sort-Object)
+    $la = @($l | Where-Object { $_.Nom -cmatch '^[0-9a-f]{64}$' } | ForEach-Object { $_.Nom } | Sort-Object)
+    if (($dit -join ',') -ne ($la -join ',')) { Arreter "-Coop : la liste du coop n'annonce pas exactement les archives du dossier ; $suite" }
+    return $l.ToArray()
+}
+
 $essai = $UrlEssai -ne ''
+if ($Coop -and -not ($GitHub -and $Publication)) { Arreter '-Coop va avec -GitHub et -Publication (la release qui porte la publication)' }
+if ($Coop -and $essai) { Arreter '-Coop ne sert pas aux essais (-UrlEssai)' }
+if ($CoopAvecLarpCity -and -not $Coop) { Arreter '-CoopAvecLarpCity va avec -Coop' }
 if (($Publication -or $Sources) -and -not $GitHub) { Arreter '-Publication et -Sources ne servent qu avec -GitHub (la release)' }
 if ($Depot -eq '' -and -not $essai) {
     $cf = 'C:\GTA6-PC\outil\gh\connexion-faite.txt'
@@ -457,7 +524,7 @@ Dire ("HNH Launcher $Version, depuis $branche ($($head.Substring(0, 12)))" + $(i
 
 $fichiersArbre = @(Git-Sortie ls-tree -r --name-only $head)
 $ajouteReadme = -not ($fichiersArbre -contains 'README.md') -and (Test-Path -LiteralPath $readmeDepot)
-foreach ($pre in @(@($audit, 'audit du depot (tools\audit-depot.py)'), @($controleNoms, 'controle des mots interdits (controle-noms.py)'), @((Join-Path $ici 'compiler.ps1'), 'compiler.ps1'), @((Join-Path $ici 'ressources\notes-release.md'), 'notes de la release'))) {
+foreach ($pre in @(@($audit, 'audit du depot (tools\audit-depot.py)'), @($controleNoms, 'controle des mots interdits (controle-noms.py)'), @($controleChemins, 'controle des chemins de ce PC (controle-chemins.py)'), @((Join-Path $ici 'compiler.ps1'), 'compiler.ps1'), @((Join-Path $ici 'ressources\notes-release.md'), 'notes de la release'))) {
     if (-not (Test-Path -LiteralPath $pre[0])) { Arreter ('manque ' + $pre[1] + ' : ' + $pre[0]) }
 }
 if ($GitHub -and -not (Test-Path -LiteralPath $Gh)) { Arreter "manque gh : $Gh" }
@@ -497,6 +564,12 @@ if ($Simuler) {
     if ($ajouteReadme) { $argsNoms += @('--readme', $readmeDepot) }
     $cn = Controle-Noms $argsNoms
     Dire ("4 bis. Mots interdits (controle-noms.py) : l'instantane" + $(if ($GitHub) { ' avec son historique' } else { '' }) + ", l'exe et les notes ; ici, l'arbre de HEAD" + $(if ($ajouteReadme) { ' et README.md' } else { '' }) + ' : ' + $script:VerdictNoms + $(if ($cn -ne 0) { ' : ATTENTION, la vraie publication refusera' } else { '' }))
+    $argsChemins = @('--git', $ici, '--ref', $head, '--fichier', (Join-Path $ici 'ressources\notes-release.md'))
+    if ($ajouteReadme) { $argsChemins += @('--fichier', $readmeDepot) }
+    if ($exeDonne) { $argsChemins += @('--launcher', $exeDonne) }
+    $cc = Controle-Chemins $argsChemins
+    if ($cc -ne 0) { $script:refuserait = $true }
+    Dire ("4 ter. Chemins de ce PC (controle-chemins.py) : l'instantane, l'exe et les notes ; ici, l'arbre de HEAD, le modele des notes" + $(if ($ajouteReadme) { ', README.md' } else { '' }) + $(if ($exeDonne) { ' et -Exe' } else { '' }) + ' : ' + $script:VerdictChemins + $(if ($cc -ne 0) { ' : ATTENTION, la vraie publication refusera' } else { '' }))
     if ($AutresPC) { Dire "ATTENTION : -AutresPC n'a plus d'effet (decision I du 13 dec. 2026 : ce PC ne donne plus rien a un autre PC) ; la publication du build se fait avec -GitHub et ne part que sur GitHub" }
     if ($Publication) {
         Dire "5. Publication du build : $Publication (-Publication)"
@@ -517,6 +590,12 @@ if ($Simuler) {
             Dire "6. GitHub ($Depot), chaque etape sautee si elle est deja faite : git push <instantane>:refs/heads/main (sans forcer), git push <instantane>:refs/tags/v$Version, gh release create v$Version <rapport>\HNH Launcher.exe --verify-tag (empreinte reverifiee juste avant), refs/hnh/publie (essai sans -Publication : le launcher seul)"
         }
     } else { Dire '6. GitHub : rien (sans -GitHub)' }
+    if ($Coop) {
+        $fc = @(Lire-Coop ([IO.Path]::GetFullPath($Coop).TrimEnd('\')) 'la vraie publication refuserait')
+        Dire ('6 bis. Coop a 4 joueurs, forme "avec archives" (-Coop) : ' + $fc.Count + ' fichiers de plus dans la release, ' + (($fc | Measure-Object -Property Taille -Sum).Sum) + ' octets ; les archives avant le launcher, la liste du coop juste avant les manifestes :')
+        foreach ($x in $fc) { Dire ('   ' + $x.Nom + ' | ' + $x.Taille + ' | ' + $x.Sha + ' | ' + $x.Quoi) }
+        Dire '   ATTENTION : archives tierces admises par leur empreinte exacte seulement (audit-depot.py refuse toute archive, D6) : seulement si le joueur l''a dit, apres le controle du contenu'
+    } else { Dire '6 bis. Coop a 4 joueurs : forme "sans archive tierce" (pas de -Coop) : rien du coop dans la release' }
     if ($script:refuserait) { Dire 'SIMULATION : la vraie publication refuserait (ATTENTION ci-dessus) : code 1'; Remettre-Environnement; exit 1 }
     Remettre-Environnement
     exit 0
@@ -663,6 +742,10 @@ $argsNoms += @('--exe', $exe, '--texte', $notes)
 $codeN = Controle-Noms $argsNoms
 Noter ("4 bis. mots interdits (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
 if ($codeN -ne 0) { Arreter 'mots interdits dans ce qui part, ou controle illisible : rien n est ecrit sur GitHub' }
+# 4 ter. (14 dec.) Les chemins de ce PC : l'instantane (le depot du launcher), l'exe (le launcher) et les notes.
+$codeC = Controle-Chemins @('--git', $ici, '--ref', $instantane, '--launcher', $exe, '--fichier', $notes)
+Noter ("4 ter. chemins de ce PC (controle-chemins.py) : code $codeC ; " + $script:VerdictChemins)
+if ($codeC -ne 0) { Arreter 'un chemin de ce PC dans ce qui part, ou controle illisible : rien n est ecrit sur GitHub' }
 
 # 5. La publication du build (1.6.0, decision I : elle ne part que sur GitHub ; aucun PC ne la sert) : celle de
 # -Publication, sinon celle deja faite pour cet exe (reprise), sinon une nouvelle, rangee dans
@@ -786,7 +869,42 @@ if ($pubGitHub) {
     $codeN = Controle-Noms @('--paquet', $pubGitHub)
     Noter ("5 bis. mots interdits dans la publication (controle-noms.py) : code $codeN ; " + $script:VerdictNoms)
     if ($codeN -ne 0) { Arreter 'mots interdits dans la publication, ou controle illisible : rien n est ecrit sur GitHub' }
+    # (14 dec.) Les chemins de ce PC : chaque contenu "depot" qui part, les manifestes et leurs signatures, l'archive des
+    # sources (et ses membres).
+    $argsChemins = @()
+    foreach ($x in $actifs) { $argsChemins += @('--fichier', $x.Fichier) }
+    $argsChemins += @('--fichier', (Join-Path $pubGitHub 'hnh-publication.json'), '--fichier', $sigGh)
+    foreach ($x in $autres) { $argsChemins += @('--fichier', $x.Json, '--fichier', $x.Sig) }
+    if ($Sources) { $argsChemins += @('--fichier', $Sources) }
+    $codeC = Controle-Chemins $argsChemins
+    Noter ("5 bis. chemins de ce PC dans la publication (controle-chemins.py) : code $codeC ; " + $script:VerdictChemins)
+    if ($codeC -ne 0) { Arreter 'un chemin de ce PC dans la publication, ou controle illisible : rien n est ecrit sur GitHub' }
     Noter ("5 bis. publication " + [string]$mGh.version + " : " + $actifs.Count + ' contenu(s) "depot" pour la release, ' + (($actifs | Measure-Object -Property Taille -Sum).Sum) + ' octets ; fichiers "partage" : ' + $nPartageGh + ' (jamais sur GitHub)')
+}
+
+# 5 bis b (1.8.0). Le coop a 4 joueurs, forme "avec archives" (-Coop) : le pack relu (liste exacte), nos textes audites.
+$fichiersCoop = @()
+if ($Coop) {
+    if (-not $pubGitHub) { Arreter "-Coop : pas de publication pour la release ; rien n'est envoye" }
+    $coopPlein = [IO.Path]::GetFullPath($Coop).TrimEnd('\')
+    $fichiersCoop = @(Lire-Coop $coopPlein "rien n'est envoye")
+    $nos = @($fichiersCoop | Where-Object { $_.Nom -cnotmatch '^[0-9a-f]{64}$' })
+    $argsAuditC = @('-3', '-I', '-X', 'utf8', $audit)
+    foreach ($x in $nos) { $argsAuditC += @('--actif', $x.Fichier) }
+    $argsAuditC += @('--json', (Join-Path $dossierRapport 'audit-coop.json'))
+    $codeA = Lancer 'py' $argsAuditC
+    Noter ("5 bis b. audit des textes du coop (COOP-SOURCES.txt, liste et signature) : code $codeA (rapport audit-coop.json)")
+    if ($codeA -ne 0) { Arreter 'l audit bloque un texte du coop : rien n est ecrit sur GitHub' }
+    $codeN = Controle-Noms @('--texte', (Join-Path $coopPlein 'COOP-SOURCES.txt'), '--texte', (Join-Path $coopPlein 'hnh-coop-4joueurs.json'))
+    Noter ("5 bis b. mots interdits dans les textes du coop : code $codeN ; " + $script:VerdictNoms)
+    if ($codeN -ne 0) { Arreter 'mots interdits dans les textes du coop, ou controle illisible : rien n est ecrit sur GitHub' }
+    $argsCheminsC = @()
+    foreach ($x in $nos) { $argsCheminsC += @('--fichier', $x.Fichier) }
+    $codeC = Controle-Chemins $argsCheminsC
+    Noter ("5 bis b. chemins de ce PC dans les textes du coop : code $codeC ; " + $script:VerdictChemins)
+    if ($codeC -ne 0) { Arreter 'un chemin de ce PC dans les textes du coop, ou controle illisible : rien n est ecrit sur GitHub' }
+    Noter ('5 bis b. coop "avec archives" : ' + $fichiersCoop.Count + ' fichiers de plus dans la release, ' + (($fichiersCoop | Measure-Object -Property Taille -Sum).Sum) + ' octets ; ATTENTION : ' + ($fichiersCoop.Count - $nos.Count) + ' archive(s) tierce(s) admise(s) par leur empreinte exacte seulement (audit-depot.py refuse toute archive, D6)')
+    foreach ($x in $fichiersCoop) { Noter ('   ' + $x.Nom + ' | ' + $x.Taille + ' | ' + $x.Sha + ' | ' + $x.Quoi) }
 }
 
 # 5 ter (1.7.1, revue de la 1.7.1, B1) L'ordre des publications, avant tout envoi. Une mise a jour du build seul
@@ -866,7 +984,12 @@ if ($GitHub) {
         $attendus = New-Object System.Collections.Generic.List[object]
         foreach ($x in $actifs) { $attendus.Add($x) }
         if ($Sources) { $attendus.Add([pscustomobject]@{ Nom = [IO.Path]::GetFileName($Sources).Replace(' ', '.'); Fichier = $Sources; Taille = (Get-Item -LiteralPath $Sources).Length; Quoi = 'code source de vodka.exe'; Sha = $script:shaSources }) }
+        # (1.8.0) Le coop "avec archives" : les archives et COOP-SOURCES.txt avant le launcher ; la liste du coop apres lui
+        # (signature d'abord), avant les manifestes : la release n'est publiee qu'avec tous ses fichiers.
+        foreach ($x in $fichiersCoop) { if ($x.Nom -notlike 'hnh-coop-4joueurs.*') { $attendus.Add($x) } }
         $attendus.Add([pscustomobject]@{ Nom = 'HNH.Launcher.exe'; Fichier = $exe; Taille = [long]$tailleExe; Quoi = 'HNH Launcher.exe' })
+        foreach ($x in $fichiersCoop) { if ($x.Nom -eq 'hnh-coop-4joueurs.sig') { $attendus.Add($x) } }
+        foreach ($x in $fichiersCoop) { if ($x.Nom -eq 'hnh-coop-4joueurs.json') { $attendus.Add($x) } }
         foreach ($x in $autres) {
             $attendus.Add([pscustomobject]@{ Nom = $x.NomSig; Fichier = $x.Sig; Taille = (Get-Item -LiteralPath $x.Sig).Length; Quoi = 'signature' })
             $attendus.Add([pscustomobject]@{ Nom = $x.Nom; Fichier = $x.Json; Taille = (Get-Item -LiteralPath $x.Json).Length; Quoi = 'manifeste' })

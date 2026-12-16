@@ -4,7 +4,9 @@
 //    celle qui a le plus de mémoire dédiée (IDXGIFactory1). Sa mémoire dédiée (DedicatedVideoMemory) est celle que lit VODKA.
 //  - La RAM : GlobalMemoryStatusEx, ullTotalPhys (Diagnostic.RamUtilisable), comme VODKA (pcsetup.rs).
 //  - Les règles (journal\atelier\plan\configs.md, paragraphe 4 ; la première qui colle gagne) :
-//      sous la BASSE : carte de moins de 11 Gio (VODKA prend seul la Series S ; le joueur de ce PC choisit son image) ;
+//      sous la BASSE : carte de moins de 11 Gio (ni image ni préréglage : le joueur de ce PC choisit son image ; (1.7.2, revue
+//        1.7.1 m1) le jeu y garde la Series X que lui passe launch-banc.ps1, le launcher de VODKA ne fait que conseiller la
+//        Series S) ;
 //      GROSSE  : carte de 15 Gio ou plus, d'indice 85 ou plus, et 30 Gio de RAM ou plus : 2K natif (DLAA) ;
 //      BASSE   : 20 Gio de RAM ou moins, ou carte d'indice sous 65 : 2K DLSS Équilibré ;
 //      MOYENNE : le reste : 2K DLSS Qualité.
@@ -16,6 +18,12 @@
 //    Rien d'autre : ni LARP_HNH_BUDGET_CARTE_MB (la simulation), ni LARP_KEPT_MIPS_MB (le repli de K4), ni ce que K4 laisse
 //    vide sur la BASSE (LARP_INFLATE_CACHE_MB, LARP_DSTORAGE_WORKERS, LARP_PIPELINE_WORKERS, LARP_PRELOAD_NO_DEPTH,
 //    LARP_HOST_RAM_FLOOR_MB, LARP_KEEP_GRAPHICS_PIPELINES, LARP_PIPELINE_RECOVERY, LARP_DRIVER_CACHE_TRIM).
+//  - (1.7.2, chantier C6) Le préréglage de HNH build, passé lui aussi par -Reglages : LARP_HNH_PREREGLAGE=grosse|moyenne|basse,
+//    le niveau que le launcher a choisi (jamais « auto » : la détection est celle du launcher, règle 29 ; rien sous la BASSE
+//    ni en config inconnue). Un HNH build qui le connaît (crates\larp-gpu\src\hnh_preset.rs) pose alors les réglages de ce
+//    niveau (ses fils d'après les cœurs rapides, LARP_KEPT_MIPS_MB, LARP_ARENA_KEEP), sans jamais écraser une variable déjà
+//    posée ; l'image de ce niveau seulement avec LARP_HNH_PREREGLAGE_IMAGE=1, que le launcher ne passe pas (il pose l'image
+//    lui-même, une fois). Un build plus ancien ne le lit pas.
 //  - Où : HNH build (pas « VODKA », tel que son auteur le publie), sur un autre PC que celui du banc, tant que « Revenir aux
 //    réglages d'origine » n'est pas choisi (EtatVodka.Prereglages). L'image de la config est posée une fois par config
 //    détectée (PoserImage) ; ensuite, l'image reste le choix du joueur, à chaque partie.
@@ -26,6 +34,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Hnh
 {
@@ -55,6 +64,10 @@ namespace Hnh
         // L'image de la config (« » : aucune, le joueur de ce PC choisit).
         public string CleImage { get { return Niveau == Grosse ? "1440n" : Niveau == Moyenne ? "1440" : Niveau == Basse ? ImageVodka.CleEquilibre : ""; } }
         public ImageVodka Image { get { return ImageVodka.De(CleImage); } }
+        // (1.7.2, chantier C6) Le préréglage de HNH build : « LARP_HNH_PREREGLAGE=<niveau> » pour les trois configs, « » sinon
+        // (jamais « auto »).
+        public const string VariableNiveau = "LARP_HNH_PREREGLAGE";
+        public string VariablePrereglage { get { return Connue ? VariableNiveau + "=" + Niveau : ""; } }
         public string ModeRam { get { return Pc16Go ? "16go" : "normal"; } }
         // Ce que reglages.json retient quand l'image de la config a été posée (une fois par config).
         public string Marque { get { return Niveau + ":" + CleImage; } }
@@ -69,6 +82,15 @@ namespace Hnh
             var l = new List<string>();
             if (Carte12Go) l.Add("« carte 12 Go »");
             if (Pc16Go) l.Add("« PC 16 Go »");
+            return l;
+        }
+
+        // (1.7.2) Ce qui part vers HNH build, en mots : le préréglage du niveau (C6), puis ceux de K4.
+        public List<string> NomsPasses()
+        {
+            var l = new List<string>();
+            if (Connue) l.Add("« " + NomNiveau + " »");
+            l.AddRange(NomsPrereglages());
             return l;
         }
 
@@ -113,6 +135,13 @@ namespace Hnh
             return Classer(nom, mem, origine, ram, cpu);
         }
 
+        // (1.7.2, revue 1.7.1 r5) La config lue hors du fil qui la demande (celui de l'écran, au lancement) : sans diagnostic,
+        // Diagnostiquer.Materiel peut attendre WMI.
+        public static Task<ConfigPc> LireHorsEcran(Diagnostic d)
+        {
+            return Task.Run(() => De(d ?? Diagnostiquer.Materiel()));
+        }
+
         public static ConfigPc Classer(string carte, long memoireCarte, string origine, long ram, string processeur = "")
         {
             var c = new ConfigPc
@@ -127,7 +156,7 @@ namespace Hnh
             if (carteLue && c.MemoireCarte < CarteMin)
             {
                 c.Niveau = SousBasse;
-                c.Pourquoi = "carte de moins de 11 Go : VODKA y prend seul le profil Series S (une image moins fine), et l'image se choisit sur ce PC";
+                c.Pourquoi = "carte de moins de 11 Go : ni image ni préréglage conseillés, l'image se choisit sur ce PC (le jeu y garde le profil Series X de notre lancement)";
             }
             else if (!ramLue)
             {

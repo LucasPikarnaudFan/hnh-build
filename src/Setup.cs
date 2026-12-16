@@ -186,17 +186,21 @@ namespace Hnh
         }
 
         // (1.7.0) Un launch-banc.ps1 sans son bloc « # HNH-REGLAGES debut … # HNH-REGLAGES fin » (lignes comprises) ; mêmes
-        // fins de ligne. Sans bloc : le texte tel quel.
+        // fins de ligne. Sans bloc : le texte tel quel. (1.8.0) Après le bloc, la ligne de la console de notre base
+        // (« HNH build sur VODKA 0.7.6 (skuza) : ») devient celle du kit « VODKA » (« VODKA 0.7.6 (skuza) : »), quelle que soit la
+        // version : le choix « VODKA » ne se dit jamais « HNH build ».
+        public const string ConsoleNotreBase = "Write-Host ('HNH build sur VODKA ", ConsoleKitVodka = "Write-Host ('VODKA ";
+
         public static string SansBlocHnh(string texte)
         {
             string fin = texte.Contains("\r\n") ? "\r\n" : "\n";
             var sortie = new List<string>();
-            bool dans = false;
+            bool dans = false, apres = false;
             foreach (string l in texte.Replace("\r\n", "\n").Split('\n'))
             {
                 if (!dans && l.StartsWith("# HNH-REGLAGES debut", StringComparison.Ordinal)) { dans = true; continue; }
-                if (dans) { if (l == "# HNH-REGLAGES fin") dans = false; continue; }
-                sortie.Add(l);
+                if (dans) { if (l == "# HNH-REGLAGES fin") { dans = false; apres = true; } continue; }
+                sortie.Add(apres && l.StartsWith(ConsoleNotreBase, StringComparison.Ordinal) ? ConsoleKitVodka + l.Substring(ConsoleNotreBase.Length) : l);
             }
             return string.Join(fin, sortie);
         }

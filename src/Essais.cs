@@ -320,7 +320,9 @@ namespace Hnh
                 // ---------- Diagnostic : la commande « hardware » et son repli ----------
                 Titre("Diagnostic");
                 var reglagesEssai = new ReglagesAppli();
-                Diagnostic dRepli = Diagnostiquer.Faire(installe, null, reglagesEssai);
+                // (1.7.2, incident du 14 déc.) Le repli se vérifie avec un outil absent : la copie de victory.exe de l'arbre
+                // d'essai n'est jamais lancée (ni rien du jeu, de larp ou de VODKA, GardeEssais).
+                Diagnostic dRepli = Diagnostiquer.Faire(installe, Path.Combine(d, "outil-absent", "outil-absent.exe"), reglagesEssai);
                 Verif("repli quand « victory.exe hardware » n'existe pas", !dRepli.Outil.Disponible == (dRepli.De(Gravite.NonVerifie).Any(k => k.Cle == "directx")), "outil : " + (dRepli.Outil.Disponible ? "commande disponible (build " + dRepli.Outil.Build + ")" : dRepli.Outil.Raison) + " ; constat : " + (dRepli.De(Gravite.NonVerifie).Where(k => k.Cle == "directx").Select(k => k.Texte).FirstOrDefault() ?? "DirectX vérifié"));
                 File.WriteAllText(Path.Combine(d, "diagnostic-repli.txt"), dRepli.VersTexte(), new UTF8Encoding(true));
                 string stub = a.Valeur("exe-materiel");

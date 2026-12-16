@@ -2,6 +2,14 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File essais.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File essais.ps1 -Etapes essai,maj -Garder
+#   powershell -NoProfile -ExecutionPolicy Bypass -File essais.ps1 -Lister     (dit les etapes, ne fait rien d'autre)
+#
+# (1.7.2, 14 dec. 2026) Sans -Etapes, seulement les etapes sans effet hors des dossiers d'essai (.\essai-tmp, .\sortie,
+# .\resultats, .\apercus) : compiler, vidage, essai, diagnostic, rapport, pont, maj, depot, installation, coop, noms, apercus,
+# textes, controle. Elles ne font que lire le reste (le jeu, notre build, les reglages), et ne lancent que nos programmes
+# et la doublure. Les etapes vodka (elle lance le vrai jouer.ps1 du banc, avec -Simuler), github (elle garde des
+# programmes compiles dans D:\HNH-essais), copie (des Go de donnees dans D:\HNH-essais-copie) et reel (le vrai GitHub)
+# ne tournent que nommees dans -Etapes ($etapesExplicites). Essai-EtapesParDefaut le verifie a chaque passage.
 #
 # Les etapes, dans l'ordre :
 #   compiler    compile la version 1.1.0 dans .\sortie (compiler.ps1)
@@ -18,6 +26,12 @@
 #               sans reseau (dossier, archive, disque, et le partage du launcher en boucle locale ;
 #               coupure et reprise, empreintes, refus) ; le vrai jeu et notre build ne sont que lus
 #               (noms, tailles, dates ; vodka.exe et ses fichiers copies dans le pack d'essai)
+#   coop        (1.8.0) "HNH Launcher.exe" --essai-coop : le coop a 4 joueurs sur le meme ecran (la liste du launcher,
+#               les trois sortes de source, fichier local bon, faux ou absent, archive piegee, fichiers jamais sortis,
+#               dossier deja la, empreintes relues avant chaque partie, lancement simule), le code de sortie d'une
+#               carte graphique perdue et "Rassembler les journaux". Rien n'est lance (ni le jeu, ni larp, ni VODKA,
+#               ni le mod). Avec -ArchivesCoop <dossier des vraies archives> (lues seulement) : une installation complete et
+#               la publication "avec archives" preparee, dans D:\HNH-essais\hnh-launcher-essai-coop-<pid>
 #   noms        les mots interdits (controle-noms.py, tache 95) dans les fichiers suivis, le README du depot,
 #               le programme compile et les packs de l'essai d'installation ; puis des temoins que le
 #               controle doit trouver (textes d'essai, et l'arbre du commit 3c814c1, la 1.5.1)
@@ -64,7 +78,8 @@
 # Code de sortie : 0 tout est bon ; 1 au moins un controle en echec ; 2 mauvais appel ; 3 rien a essayer (aucun
 # programme compile, et compiler.ps1 refuse de compiler pendant une partie).
 param(
-    [string[]]$Etapes = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle'),
+    [string[]]$Etapes = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'coop', 'noms', 'apercus', 'textes', 'controle'),
+    [switch]$Lister,
     [string]$Dossier = '',
     [string]$Modele = 'C:\GTA6-PC',
     [switch]$Garder,
@@ -74,19 +89,191 @@ param(
     [switch]$CopieRapide,
     # (1.7.0) Notre build sur VODKA 0.7.1 (le paquet prepare pour la release), le paquet de VODKA 0.7.1 tel que publie
     # (comme outil\vodka071-tel-quel) et la release officielle de VODKA 0.7.1 extraite : lus seulement, jamais lances.
-    [string]$Vodka071 = 'D:\HNH-essais\launcher-1.7.0\paquet-hnh-071',
-    [string]$Reference071 = 'D:\HNH-essais\launcher-1.7.0\reference-071',
-    [string]$VodkaOfficiel = 'D:\HNH-essais\launcher-1.7.0\vodka-officiel-0.7.1\extrait'
+    [string]$PaquetVodka = 'D:\HNH-essais\launcher-1.8.0\paquet-hnh-076',
+    [string]$ReferenceVodka = 'D:\HNH-essais\launcher-1.8.0\reference-076',
+    [string]$VodkaOfficiel = 'D:\HNH-publier-build\vodka-officiel\0.7.6\extrait',
+    # (1.8.0) Les archives d'origine du coop (le mod et LarpCity 1.2.4), lues seulement, jamais lancees : seulement quand
+    # ce dossier est donne (sur ce PC : D:\HNH-telechargements\4playerscoop-1.1.0\archives). L'etape coop fait alors en plus
+    # une installation complete et la publication "avec archives", environ 1 Go ecrit puis retire sur D:. Sans lui, elle
+    # n'ecrit que dans le dossier d'essai.
+    [string]$ArchivesCoop = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $ici = Split-Path -Parent $MyInvocation.MyCommand.Path
-$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle', 'reel')
+$connues = @('compiler', 'vidage', 'essai', 'diagnostic', 'rapport', 'pont', 'maj', 'depot', 'installation', 'coop', 'noms', 'apercus', 'vodka', 'github', 'copie', 'textes', 'controle', 'reel')
 $Etapes = @($Etapes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 foreach ($e in $Etapes) { if ($connues -notcontains $e) { Write-Host "Etape inconnue : $e (connues : $($connues -join ', '))"; exit 2 } }
+# (1.7.2) Les etapes qui ont un effet hors des dossiers d'essai (voir l'en-tete) ne tournent que nommees dans -Etapes.
+$etapesExplicites = @('vodka', 'github', 'copie', 'reel')
+$etapesNommees = $PSBoundParameters.ContainsKey('Etapes')
+if (-not $etapesNommees) { $Etapes = @($Etapes | Where-Object { $etapesExplicites -notcontains $_ }) }
+if ($Lister) { [Console]::Out.WriteLine('ETAPES : ' + ($Etapes -join ',') + ' ; nommees : ' + $etapesNommees); exit 0 }
+
+# (1.7.2, incident du 14 dec. 2026 : le diagnostic et le rapport des essais lancaient "victory.exe hardware", et l'essai
+# complet sa copie.) Le garde-fou : les essais ne lancent jamais un programme du jeu, de larp ou de VODKA (victory.exe, vodka.exe,
+# vodka-launcher.exe, VODKA-Setup.exe, larp*.exe, LarpCity*.exe, game_scarlett_master.exe, ni un .exe d'un dossier VODKA,
+# larp ou du jeu), ni launch-banc.ps1 (il lance vodka.exe), ni le banc (jouer) sans -Simuler ; ni le launcher en
+# diagnostic, rapport ou apercus sans la doublure (--exe-materiel) sur une installation qui a outil\victory.exe. Un tel
+# lancement est refuse et l'essai echoue (Refuser-Lancement). Le launcher fait de meme pour ce qu'il lance lui-meme pendant
+# les essais (HNH_ESSAIS_EXE_INTERDITS=1 ; src\Base.cs, GardeEssais) : ses refus, notes dans $refusGarde, font un echec.
+#
+# (1.7.2, revue de 5262bd9, deux mineurs) 1. Un chemin entre apostrophes ('C:\...\victory.exe') et un nom sans .exe
+# (CreateProcess ajoute .exe ; cmd et PowerShell cherchent dans PATHEXT) passaient a cote des motifs. 2. La liste etait plus
+# courte que les regles. Maintenant, les memes regles que src\Base.cs (GardeEssais), avec les memes motifs :
+#  - un programme (.exe, .com, .bat, .cmd) dont le nom contient victory, vodka, larp ou game_scarlett : victory, VODKA, larp et le jeu sous
+#    tous leurs noms (victory.exe, vodka.exe, vodka-launcher.exe, VODKA-Setup.exe, VODKA.exe, larp.exe, larp-launcher.exe,
+#    LarpCity*.exe, larp-amd*.exe, game_scarlett_master.exe...), entre guillemets, apostrophes ou sans rien ;
+#  - un programme d'un dossier VODKA, vodka-*, larp*, LarpCity*, hnh-vodka, hnh-larp, code-larp, code-vodka ou jeu, a toute
+#    profondeur ;
+#  - un de ces noms sans extension (victory, vodka, vodka-launcher, vodka-setup, larp, larp-launcher, LarpCity*,
+#    larp-amd*, game_scarlett_master) : comme programme, ou comme mot d'une commande (apres /c, start, &, Start-Process...),
+#    sauf comme valeur d'une option (-Paquet vodka, --installation "D:\x\VODKA") ; dans un mot entre guillemets qui est
+#    lui-meme une commande ("/c victory hardware"), en position de programme ;
+#  - les scripts jamais lances : launch-banc.ps1 (il lance vodka.exe) ; de larp et de VODKA, launch.ps1, launcher.ps1/.cmd,
+#    configure.ps1/.cmd, update-from-old-folder.ps1/.cmd, get-runtimes.ps1 ; nos Get-*.cmd ; series-*.cmd ; "GTA 6.cmd" (le
+#    raccourci de jouer.cmd) ; 2b-Optional-Defender-Exclusion-RunAsAdmin.bat et tout script "defender" ou "exclusion" ;
+#  - le banc : jouer.ps1/.cmd et lancer-suivant.ps1/.cmd sans le mot -Simuler dans la meme commande (jouer.cmd passe ses
+#    mots a jouer.ps1 : /simuler n'y est pas -Simuler) ; lancer-tout.cmd, LANCER-LE-BANC.cmd et LANCER-SERIE-*.cmd sans
+#    le mot /simuler (leur seul argument permis) ;
+#  - le launcher installe (C:\GTA6-PC\HNH Launcher.exe, et sa copie de outil\).
+$gardeAvant = '(?<=^|[\\/"''\s&|;,()<>=])'
+$gardeApres = '(?=$|["''\s&|;,()<>])'
+$gardeCar = '[^\\/"''\s&|;,()<>=]'
+$motifGardeExe = '(?i)' + $gardeAvant + '(?<n>' + $gardeCar + '*(?:victory|vodka|larp|game_scarlett)' + $gardeCar + '*\.(?:exe|com|bat|cmd))' + $gardeApres
+$motifGardeExeGuillemets = '(?i)["''](?:[^"'']*[\\/])?(?<n>[^"''\\/]*(?:victory|vodka|larp|game_scarlett)[^"''\\/]*\.(?:exe|com|bat|cmd))["'']'
+$motifGardeDossier = '(?i)(?:[\\/]|(?<=^|["''\s=]))(?<d>VODKA|coop-4joueurs[^\\/"''\s]*|vodka-[^\\/"''\s]*|larp[^\\/"''\s]*|hnh-vodka|hnh-larp|code-larp|code-vodka|jeu)[\\/](?:[^\\/"''\s&|;<>]+[\\/])*[^\\/"''\s&|;<>]*\.(?:exe|com|bat|cmd)' + $gardeApres
+$motifGardeDossierGuillemets = '(?i)["''](?:[^"'']*[\\/])?(?<d>VODKA|coop-4joueurs[^\\/"'']*|vodka-[^\\/"'']*|larp[^\\/"'']*|hnh-vodka|hnh-larp|code-larp|code-vodka|jeu)[\\/][^"'']*\.(?:exe|com|bat|cmd)["'']'
+$motifGardeScript = '(?i)' + $gardeAvant + '(?<n>launch-banc\.ps1|launch-coop\.ps1|play-coop\.cmd|launch\.ps1|launcher\.(?:ps1|cmd)|configure\.(?:ps1|cmd)|update-from-old-folder\.(?:ps1|cmd)|get-runtimes\.ps1|get-' + $gardeCar + '*\.cmd|series-' + $gardeCar + '*\.cmd|' + $gardeCar + '*(?:defender|exclusion)' + $gardeCar + '*\.(?:bat|cmd|ps1)|gta 6\.cmd)' + $gardeApres
+$motifGardeSimulerTiret = '(?i)' + $gardeAvant + '(?<n>(?:jouer|lancer-suivant)\.(?:ps1|cmd))' + $gardeApres
+$motifGardeSimulerBarre = '(?i)' + $gardeAvant + '(?<n>(?:lancer-tout|lancer-le-banc|lancer-serie' + $gardeCar + '*)\.cmd)' + $gardeApres
+$motifGardeLauncherInstalle = '(?i)(?<=^|["''\s=])C:[\\/]+GTA6-PC[\\/]+(?:outil[\\/]+)?HNH[ .]Launcher\.exe' + $gardeApres
+$motifGardeNomNu = '(?i)^(?:victory|victory-launcher|vodka|vodka-launcher|vodka-setup|larp|larp-launcher|larp-coop|larpcity[-_.0-9a-z]*|larp-amd[-_.0-9a-z]*|game_scarlett_master)$'
+$gardeMotsLancement = @('/c', '/k', '/r', 'call', 'start', 'start-process', 'saps', '-filepath', '-file', '-command', '-c', 'iex', 'invoke-expression', 'ii', 'invoke-item', 'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', '.')
+# Apres ces options, le mot suivant n'est pas leur valeur : -FilePath victory lance victory ; powershell -NoProfile victory aussi.
+$gardeOptionsLancement = @('-filepath', '-file', '-command', '-c', '-encodedcommand', '-ec', '-noprofile', '-noninteractive', '-nologo', '-noexit', '-sta', '-mta', '-wait', '-nonewwindow', '-passthru')
+# Les mots d'une ligne de commande : entre guillemets (" ou ') un seul mot, sans eux ; & | ; ( ) < > a part (operateurs).
+function Get-MotsCommande([string]$texte) {
+    $mots = New-Object System.Collections.Generic.List[object]
+    $n = $texte.Length
+    $i = 0
+    while ($i -lt $n) {
+        $c = $texte[$i]
+        if ([char]::IsWhiteSpace($c) -or $c -eq ',') { $i++; continue }
+        if ('&|;()<>'.IndexOf($c) -ge 0) {
+            $j = $i + 1
+            while ($j -lt $n -and $texte[$j] -eq $c -and '&|<>'.IndexOf($c) -ge 0) { $j++ }
+            $mots.Add(@{ V = $texte.Substring($i, $j - $i); Op = $true; Q = $false })
+            $i = $j
+            continue
+        }
+        if ($c -eq '"' -or $c -eq "'") {
+            $j = $texte.IndexOf($c, $i + 1)
+            if ($j -lt 0) { $j = $n }
+            $mots.Add(@{ V = $texte.Substring($i + 1, $j - $i - 1); Op = $false; Q = $true })
+            $i = $j + 1
+            continue
+        }
+        $j = $i
+        while ($j -lt $n -and -not [char]::IsWhiteSpace($texte[$j]) -and $texte[$j] -ne ',' -and '&|;()<>"'''.IndexOf($texte[$j]) -lt 0) { $j++ }
+        $mots.Add(@{ V = $texte.Substring($i, $j - $i); Op = $false; Q = $false })
+        $i = $j
+    }
+    return ,($mots.ToArray())
+}
+function Get-FeuilleGarde([string]$v) {
+    $p = $v.Trim()
+    $k = $p.LastIndexOfAny([char[]]@('\', '/', '='))
+    if ($k -ge 0) { $p = $p.Substring($k + 1) }
+    # (1.8.0, revue de e20692b) "@vodka", "^vodka", "vodka." et "vodka'" lancent vodka : ces signes autour du nom ne comptent pas.
+    return $p.Trim([char[]]@(' ', "`t", '@', '^', '"', "'", '.'))
+}
+# Un de ces noms sans extension parmi les mots ; au premier niveau, refuse sauf comme valeur d'une option ; dans un mot
+# entre guillemets qui est une commande, refuse en position de programme. Rend le nom, ou $null.
+function Get-NomNuInterdit($mots, [bool]$premierNiveau, [int]$profondeur) {
+    for ($k = 0; $k -lt $mots.Count; $k++) {
+        $w = $mots[$k]
+        if ($w.Op) { continue }
+        $v = [string]$w.V
+        if ($w.Q -and $profondeur -lt 3) {
+            $ks = $v.LastIndexOfAny([char[]]@('\', '/'))
+            if ($v -match '\s' -and ($ks -lt 0 -or $v.Substring($ks + 1) -match '\s')) {
+                $r = Get-NomNuInterdit (Get-MotsCommande $v) $false ($profondeur + 1)
+                if ($r) { return $r }
+            }
+        }
+        $f = Get-FeuilleGarde $v
+        if ($f -notmatch $motifGardeNomNu) { continue }
+        if (-not $w.Q -and $v.StartsWith('-') -and $v.Contains('=')) { continue }
+        $j = $k - 1
+        if ($premierNiveau) {
+            if ($j -ge 0 -and -not $mots[$j].Op) {
+                $av = ([string]$mots[$j].V).ToLowerInvariant()
+                if (-not $mots[$j].Q -and $av.StartsWith('-') -and $gardeOptionsLancement -notcontains $av) { continue }
+            }
+            return $f
+        }
+        while ($j -ge 0 -and -not $mots[$j].Op) {
+            $av = ([string]$mots[$j].V).ToLowerInvariant()
+            if ($av -eq '' -or ($av.StartsWith('/') -and @('/c', '/k', '/r') -notcontains $av)) { $j--; continue }
+            break
+        }
+        if ($j -lt 0 -or $mots[$j].Op -or $gardeMotsLancement -contains ([string]$mots[$j].V).ToLowerInvariant()) { return $f }
+    }
+    return $null
+}
+# Le reste de la meme commande (jusqu'au prochain &, | ou ;) contient le mot $mot (precede d'un blanc).
+function Test-MotApres([string]$tout, [int]$depuis, [string]$mot) {
+    $reste = $tout.Substring($depuis)
+    $k = $reste.IndexOfAny([char[]]@('&', '|', ';', "`r", "`n"))
+    if ($k -ge 0) { $reste = $reste.Substring(0, $k) }
+    return [regex]::IsMatch($reste, ('(?i)(?<=\s)' + [regex]::Escape($mot) + '(?=$|["''\s])'))
+}
+function Get-LancementInterdit([string]$programme, [string]$arguments) {
+    # Le programme entre guillemets s'il n'y est pas : un nom avec un blanc (D:\x\Larp City.exe) reste un seul nom.
+    $prog = ([string]$programme).Trim()
+    if ($prog -and $prog[0] -ne '"' -and $prog[0] -ne "'") { $prog = '"' + $prog + '"' }
+    $tout = $prog + ' ' + [string]$arguments
+    foreach ($motif in @($motifGardeExe, $motifGardeExeGuillemets)) {
+        $m = [regex]::Match($tout, $motif)
+        if ($m.Success) { return ('un programme interdit aux essais (' + $m.Groups['n'].Value + ')') }
+    }
+    foreach ($motif in @($motifGardeDossier, $motifGardeDossierGuillemets)) {
+        $m = [regex]::Match($tout, $motif)
+        if ($m.Success) { return ('un programme d''un dossier du jeu, de larp ou de VODKA (' + $m.Groups['d'].Value + ')') }
+    }
+    $m = [regex]::Match($tout, $motifGardeScript)
+    if ($m.Success) {
+        if ($m.Groups['n'].Value -ieq 'launch-banc.ps1') { return 'launch-banc.ps1, qui lance vodka.exe' }
+        return ('un script que les regles interdisent de lancer (' + $m.Groups['n'].Value + ')')
+    }
+    foreach ($m in [regex]::Matches($tout, $motifGardeSimulerTiret)) {
+        if (-not (Test-MotApres $tout ($m.Index + $m.Length) '-Simuler')) { return ('le banc (' + $m.Groups['n'].Value + ') sans -Simuler, qui lance le jeu') }
+    }
+    foreach ($m in [regex]::Matches($tout, $motifGardeSimulerBarre)) {
+        if (-not (Test-MotApres $tout ($m.Index + $m.Length) '/simuler')) { return ('le banc (' + $m.Groups['n'].Value + ') sans /simuler, qui lance le jeu') }
+    }
+    if ([regex]::IsMatch($tout, $motifGardeLauncherInstalle)) { return 'le launcher installe (C:\GTA6-PC), jamais lance par les essais' }
+    $p = ([string]$programme).Trim().Trim('"', "'").Trim()
+    if ($p) {
+        $f = Get-FeuilleGarde $p
+        if ($f -match $motifGardeNomNu) { return ('un programme interdit aux essais, nomme sans .exe (' + $f + ')') }
+    }
+    $f = Get-NomNuInterdit (Get-MotsCommande ([string]$arguments)) $true 0
+    if ($f) { return ('un programme interdit aux essais, nomme sans .exe (' + $f + ')') }
+    # Le launcher lui-meme : en diagnostic, rapport ou apercus sans doublure, il lancerait outil\victory.exe hardware.
+    if ([string]$arguments -match '(?i)(^|\s)--(diagnostic|rapport|apercus)(\s|$)' -and [string]$arguments -notmatch '(?i)(^|\s)--exe-materiel\s') {
+        $mi = [regex]::Match([string]$arguments, '(?i)--installation\s+(?:"([^"]+)"|''([^'']+)''|([^\s"'']+))')
+        $inst = $(if ($mi.Success) { ($mi.Groups[1].Value + $mi.Groups[2].Value + $mi.Groups[3].Value) } else { '' })
+        if ($inst -and (Test-Path -LiteralPath (Join-Path $inst 'outil\victory.exe'))) { return ('le launcher sans doublure (--exe-materiel) lancerait outil\victory.exe hardware de ' + $inst) }
+    }
+    return $null
+}
 
 # Un petit programme sans fenetre (git, tar) : son code et ce qu'il a ecrit.
 function Invoke-Natif([string]$programme, [string]$arguments, [int]$delaiSecondes = 600) {
+    $interdit = Get-LancementInterdit $programme ''
+    if ($interdit) { Write-Host ('  [ECHEC] garde-fou : ' + $programme + ' n''est pas lance : ' + $interdit); return @{ Code = -997; Sortie = ''; Erreurs = $interdit } }
     $psi = New-Object System.Diagnostics.ProcessStartInfo($programme, $arguments)
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -176,7 +363,7 @@ function Test-VictoryDEssai($p) {
 }
 function Get-Parties {
     $l = @()
-    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe'" -ErrorAction SilentlyContinue)) {
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe' OR Name='larp-coop.exe'" -ErrorAction SilentlyContinue)) {
         if ($p.Name -ieq 'victory.exe' -and (Test-VictoryDEssai $p)) { continue }
         $l += $p
     }
@@ -248,6 +435,149 @@ function Verif([string]$nom, [bool]$bon, [string]$detail = '') {
     if ($detail) { $suite = " : $detail" }
     Note ('  [{0}] {1}{2}' -f $marque, $nom, $suite)
 }
+
+# (1.7.2) Le garde-fou (voir Get-LancementInterdit) : le lancement refuse fait un echec, et se note dans lancements.txt.
+$refusGarde = Join-Path $racineEssai 'refus-garde.txt'
+$script:refusVus = 0
+# (Tout ce que lancent les essais, et ce que ces programmes lancent a leur tour, a le garde-fou du launcher.)
+[Environment]::SetEnvironmentVariable('HNH_ESSAIS_EXE_INTERDITS', '1', 'Process')
+[Environment]::SetEnvironmentVariable('HNH_ESSAIS_REFUS', $refusGarde, 'Process')
+function Refuser-Lancement([string]$programme, [string]$arguments, [string]$raison) {
+    Verif ('garde-fou : ' + (Split-Path -Leaf $programme) + ' n''est pas lance') $false $raison
+    [System.IO.File]::AppendAllText($lancements, ('{0:o}|refuse|{1}|{2}|{3}' -f (Get-Date).ToUniversalTime(), $raison, $programme, $arguments) + "`r`n", $utf8)
+}
+function Get-TailleRefus { if (Test-Path -LiteralPath $refusGarde) { return (Get-Item -LiteralPath $refusGarde).Length }; return 0 }
+# Ce que le launcher (ou son pont) a refuse de lancer depuis le dernier releve (HNH_ESSAIS_REFUS) : un echec par refus.
+function Test-RefusLauncher {
+    if ((Get-TailleRefus) -le $script:refusVus) { return }
+    $octets = [System.IO.File]::ReadAllBytes($refusGarde)
+    $neuf = [System.Text.Encoding]::UTF8.GetString($octets, [int]$script:refusVus, $octets.Length - [int]$script:refusVus)
+    $script:refusVus = $octets.Length
+    foreach ($l in @($neuf -split "`r?`n" | Where-Object { $_.Trim() })) { Verif 'garde-fou du launcher : un programme du jeu, de larp ou de VODKA n''a pas ete lance' $false $l }
+}
+
+# (1.7.2) La doublure de "victory.exe hardware" : un vrai programme, compile depuis src-essai\Materiel.cs par compiler.ps1
+# (jamais un exe vide ou factice : Windows afficherait une boite bloquante).
+function Test-Doublure {
+    $raison = $null
+    if (-not (Test-Path -LiteralPath (Join-Path $ici 'src-essai\Materiel.cs'))) { $raison = 'src-essai\Materiel.cs absent' }
+    elseif (-not (Test-Path -LiteralPath $exeMateriel)) { $raison = 'pas compilee (etape compiler) : ' + $exeMateriel }
+    else {
+        $o = [System.IO.File]::ReadAllBytes($exeMateriel)
+        if ($o.Length -lt 2048 -or $o.Length -gt 1048576) { $raison = 'taille anormale : ' + $o.Length + ' octets' }
+        elseif ($o[0] -ne 0x4D -or $o[1] -ne 0x5A) { $raison = 'pas un programme Windows (pas d''en-tete MZ)' }
+        else {
+            $pe = [BitConverter]::ToInt32($o, 0x3C)
+            if ($pe -lt 64 -or $pe + 4 -gt $o.Length -or $o[$pe] -ne 0x50 -or $o[$pe + 1] -ne 0x45 -or $o[$pe + 2] -ne 0 -or $o[$pe + 3] -ne 0) { $raison = 'pas un programme Windows (pas d''en-tete PE)' }
+        }
+    }
+    Verif 'la doublure de "victory.exe hardware" est un vrai programme compile depuis src-essai\Materiel.cs' (-not $raison) $(if ($raison) { $raison } else { ('{0} octets, MZ et PE ; {1}' -f (Get-Item -LiteralPath $exeMateriel).Length, (Sha $exeMateriel).Substring(0, 16)) })
+    return (-not $raison)
+}
+
+# (1.7.2) Sans argument, les etapes ne comprennent ni copie ni reel, ni aucune etape de $etapesExplicites : la valeur
+# par defaut du parametre -Etapes lue dans ce script, puis ce script lance sans -Etapes avec -Lister (il dit ses etapes
+# et s'arrete avant tout dossier ou lancement : aucun dossier d'essai n'apparait).
+function Essai-EtapesParDefaut {
+    Titre 'Etapes par defaut : seulement celles sans effet hors des dossiers d''essai (ni copie ni reel)'
+    $tok = $null; $err = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$tok, [ref]$err)
+    $pe = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Etapes' })
+    $defaut = @()
+    if ($pe.Count -eq 1 -and $pe[0].DefaultValue) { $defaut = @($pe[0].DefaultValue.SafeGetValue() | ForEach-Object { [string]$_ }) }
+    $dansDefaut = @($defaut | Where-Object { $etapesExplicites -contains $_ })
+    Verif ('la valeur par defaut de -Etapes (' + $defaut.Count + ' etapes) ne contient ni copie ni reel, ni vodka ni github') ($defaut.Count -gt 0 -and $dansDefaut.Count -eq 0 -and $defaut -notcontains 'copie' -and $defaut -notcontains 'reel') (($defaut -join ',') + $(if ($dansDefaut.Count) { ' ; EN TROP : ' + ($dansDefaut -join ',') } else { '' }))
+    $tmp = Join-Path $ici 'essai-tmp'
+    $avant = @(if (Test-Path -LiteralPath $tmp) { Get-ChildItem -LiteralPath $tmp -Directory | ForEach-Object { $_.Name } })
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $r = Invoke-Natif $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Lister') 120
+    $apres = @(if (Test-Path -LiteralPath $tmp) { Get-ChildItem -LiteralPath $tmp -Directory | ForEach-Object { $_.Name } })
+    $neufs = @($apres | Where-Object { $avant -notcontains $_ })
+    $m = [regex]::Match([string]$r.Sortie, 'ETAPES : ([a-z,]*) ; nommees : (\w+)')
+    $liste = @(if ($m.Success) { $m.Groups[1].Value -split ',' | Where-Object { $_ } })
+    $trop = @($liste | Where-Object { $etapesExplicites -contains $_ })
+    Verif 'ce script lance sans -Etapes : ni copie ni reel, ni vodka ni github ; rien d''autre ne tourne (aucun dossier d''essai cree)' ($r.Code -eq 0 -and $m.Success -and $m.Groups[2].Value -eq 'False' -and $liste.Count -eq $defaut.Count -and $trop.Count -eq 0 -and $neufs.Count -eq 0) ('code {0} ; {1} ; dossiers neufs : {2}' -f $r.Code, $(if ($m.Success) { $m.Value } else { [string]$r.Sortie + ' ' + [string]$r.Erreurs }), $neufs.Count)
+}
+
+# (1.7.2) La preuve du garde-fou, a chaque passage : les refus attendus, sans rien lancer. Le seul vrai appel vise un
+# programme qui n'existe pas (aucun fichier n'est cree) : meme un garde-fou casse ne pourrait rien lancer.
+function Essai-Garde {
+    Titre 'Garde-fou : aucun programme du jeu, de larp ou de VODKA n''est lance par les essais'
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $refuses = @(
+        @('C:\GTA6-PC\outil\victory.exe', 'hardware'),
+        @('C:\GTA6-PC\outil\hnh-vodka\VODKA\vodka.exe', ''),
+        @('D:\x\vodka-launcher.exe', ''), @('D:\x\VODKA-Setup.exe', ''), @('D:\x\larp.exe', ''), @('D:\x\LarpCity-1.3.1.exe', ''),
+        @('D:\x\game_scarlett_master.exe', ''), @('D:\x\VODKA\autre.exe', ''), @('D:\x\larp-amd-main\outil.exe', ''),
+        @($ps, '-NoProfile -File "C:\GTA6-PC\outil\hnh-vodka\VODKA\launch-banc.ps1"'),
+        @($ps, '-NoProfile -File "C:\GTA6-PC\references-copie\banc-larp131\jouer.ps1" -Paquet vodka -Image 1440'),
+        @($exe, '--essai "x" --exe-materiel "C:\GTA6-PC\outil\victory.exe"')
+    )
+    # (1.7.2, revue de 5262bd9) Apostrophes, noms sans .exe, tous les noms de victory, VODKA, larp et du jeu, toute la liste des regles.
+    $cmdG = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $banc = 'C:\GTA6-PC\references-copie\banc-larp131'
+    $refuses += @(
+        @('C:\GTA6-PC\outil\victory', 'hardware'), @('"C:\GTA6-PC\outil\victory"', 'hardware'), @('', '"C:\GTA6-PC\outil\victory" hardware'), @('', 'victory hardware'),
+        @($ps, "-NoProfile -Command & 'C:\GTA6-PC\outil\victory.exe' hardware"),
+        @($ps, "-NoProfile -Command Start-Process 'D:\x\VODKA\vodka' -ArgumentList run"),
+        @($cmdG, '/d /c victory hardware'), @($cmdG, '/d /s /c "start /b LarpCity-1.3.1"'), @($ps, '-NoProfile vodka'),
+        @($ps, "-NoProfile -Command Start-Process -FilePath larp-launcher"), @($cmdG, '/c "call game_scarlett_master"'),
+        @('D:\x\larp-launcher.exe', ''), @('D:\x\VODKA.exe', ''), @('D:\x\VIctory.exe', ''), @('D:\x\larp-amd-4.5.1.exe', ''),
+        @('D:\x\Larp City 1.3.1.exe', ''), @('D:\x\VODKA\Uninstall.exe', ''), @('D:\x\LarpCity-1.3.1-amd\Larp\bin\outil.exe', ''),
+        @($cmdG, "/c 'D:\x\larp\bin\larp.exe' nvprofile"),
+        @($cmdG, ('/c "' + $banc + '\lancer-tout.cmd"')), @($cmdG, ('/c "' + $banc + '\LANCER-LE-BANC.cmd"')),
+        @($cmdG, ('/c ' + $banc + '\LANCER-SERIE-C1.cmd')), @($cmdG, ('/c "' + $banc + '\lancer-tout.cmd" -Simuler')),
+        @($cmdG, '/c "C:\GTA6-PC\references-copie\series-x.cmd"'), @($cmdG, '/c D:\x\Larp\series-s.cmd'),
+        @($cmdG, '/c "D:\x\2b-Optional-Defender-Exclusion-RunAsAdmin.bat"'), @($cmdG, ('/c "' + $banc + '\GTA 6.cmd"')),
+        @($ps, '-NoProfile -File "D:\x\Larp\bin\launch.ps1"'), @($ps, "-File 'D:\x\Larp\bin\configure.ps1'"), @($cmdG, '/c D:\x\Larp\configure.cmd'),
+        @($cmdG, '/c D:\x\Larp\update-from-old-folder.cmd'), @($ps, '-File D:\x\VODKA\scripts\get-runtimes.ps1'), @($cmdG, '/c C:\GTA6-PC\tools\Get-Trace.cmd'),
+        @($ps, ('-NoProfile -File "' + $banc + '\lancer-suivant.ps1"')), @($cmdG, ('/c "' + $banc + '\jouer.cmd" vodka /simuler')),
+        @($cmdG, ('/c "' + $banc + '\jouer.cmd" -Simuler & "' + $banc + '\jouer.cmd" vodka')),
+        @('C:\GTA6-PC\HNH Launcher.exe', '--essai "x"')
+    )
+    # (1.8.0, revue de e20692b : quatre lignes passaient.) Et les noms du coop : son programme, son script, Play-Coop.cmd, son dossier.
+    $refuses += @(
+        @($cmdG, '/c @vodka'), @($cmdG, '/c ^vodka'), @($cmdG, '/c vodka.'), @($ps, "-Command ""& 'C:\x\VODKA\vodka'"""),
+        @('D:\x\coop-4joueurs\bin\larp-coop.exe', 'run'), @($cmdG, '/c larp-coop run'), @($cmdG, '/c @larp-coop'),
+        @($ps, '-NoProfile -ExecutionPolicy Bypass -File "D:\x\coop-4joueurs\scripts\launch-coop.ps1" -SeriesS'),
+        @($cmdG, '/c "D:\x\coop-4joueurs\Play-Coop.cmd"'), @('D:\x\coop-4joueurs\bin\outil.exe', '')
+    )
+    if (Test-Path -LiteralPath (Join-Path $Modele 'outil\victory.exe')) {
+        $refuses += , @($exe, ('--diagnostic "x.txt" --installation "{0}" --donnees "y"' -f $Modele))
+        $refuses += , @($exe, ('--rapport "x" --installation "{0}" --donnees "y"' -f $Modele))
+        $refuses += , @($exe, ("--diagnostic 'x.txt' --installation '{0}' --donnees 'y'" -f $Modele))
+    }
+    $permis = @(
+        @($exe, ('--diagnostic "x.txt" --installation "{0}" --donnees "y" --exe-materiel "{1}"' -f $Modele, $exeMateriel)),
+        @($exe, ('--essai-vodka "x" --modele "{0}"' -f $Modele)),
+        @($ps, '-NoProfile -File "C:\GTA6-PC\references-copie\banc-larp131\jouer.ps1" -Paquet vodka -Image 1440 -Simuler'),
+        @($exeMateriel, 'hardware'), @('py', '-3 -I x.py'), @('git', 'status'), @((Join-Path $sortie 'essai\essai-160.exe'), '--essai-github "x"'),
+        @($ps, ("-NoProfile -File '" + $banc + "\jouer.ps1' -Paquet vodka -Image 1440 -Simuler")),
+        @($ps, ('-NoProfile -File "' + $banc + '\lancer-suivant.ps1" -Simuler')),
+        @($cmdG, ('/c "' + $banc + '\lancer-tout.cmd" /simuler')), @($cmdG, ('/c "' + $banc + '\LANCER-LE-BANC.cmd" /simuler')),
+        @($cmdG, ('/c ' + $banc + '\LANCER-SERIE-C1.cmd /simuler')),
+        @($exe, ('--apercus "x" --vodka --installation "D:\x\VODKA" --donnees "y" --exe-materiel "{0}"' -f $exeMateriel)),
+        @('git', '--work-tree "D:\x\vodka" status'), @($ps, "-NoProfile -Command ""Write-Output 'le build vodka'"""),
+        @($ps, '-NoProfile -ExecutionPolicy Bypass -File "D:\x\fin-longue\launch-banc-42.ps1"'),
+        @($exe, '--installation=D:\x\larp --donnees "y"'),
+        @($exe, '--essai-coop "x" --archives-coop "D:\x\coop-4joueurs-archives" --travail-lourd "D:\x\hnh-launcher-essai-coop-1"'),
+        @((Join-Path $env:SystemRoot 'System32\notepad.exe'), '"D:\x\coop-4joueurs\CONTROLS.md"')
+    )
+    $faux = @()
+    foreach ($c in $refuses) { if (-not (Get-LancementInterdit $c[0] $c[1])) { $faux += ('laisse passer : ' + $c[0] + ' ' + $c[1]) } }
+    foreach ($c in $permis) { $r = Get-LancementInterdit $c[0] $c[1]; if ($r) { $faux += ('refuse a tort : ' + $c[0] + ' ' + $c[1] + ' (' + $r + ')') } }
+    Verif ('les ' + $refuses.Count + ' lancements interdits sont reconnus (victory, VODKA, larp et le jeu sous tous leurs noms, avec ou sans .exe, entre guillemets ou apostrophes ; leurs dossiers ; launch-banc.ps1, launch.ps1, configure, get-runtimes, Get-*.cmd, series-*.cmd, GTA 6.cmd, le .bat de Defender ; le banc sans -Simuler ou /simuler ; le launcher installe ; le launcher sans doublure) ; les ' + $permis.Count + ' lancements des essais passent') ($faux.Count -eq 0) ($faux -join ' | ')
+    # Un vrai appel de Start-Cache sur un victory.exe qui n'existe pas : refuse avant tout lancement, et l'essai echoue.
+    $absent = Join-Path $racineEssai 'garde\victory.exe'
+    $echecsAvant = $script:echecs
+    $lignesAvant = $(if (Test-Path -LiteralPath $lancements) { @([System.IO.File]::ReadAllLines($lancements)).Count } else { 0 })
+    Note '    (la ligne ECHEC qui suit est attendue : c''est le refus que cet essai provoque)'
+    $code = Start-Cache $absent 'hardware' 10
+    $echoue = ($script:echecs -eq $echecsAvant + 1)
+    $script:echecs = $echecsAvant
+    $trace = @([System.IO.File]::ReadAllLines($lancements) | Select-Object -Skip $lignesAvant)
+    Verif 'Start-Cache refuse victory.exe avant de le lancer : code -997, l''essai echoue, lancements.txt dit "refuse", et rien n''est cree' ($code -eq -997 -and $echoue -and $trace.Count -eq 1 -and $trace[0] -match '\|refuse\|' -and -not (Test-Path -LiteralPath (Split-Path -Parent $absent))) ("code $code ; " + ($trace -join ' / '))
+}
 function Lire([string]$fichier) {
     if (-not (Test-Path -LiteralPath $fichier)) { return '' }
     return [System.IO.File]::ReadAllText($fichier, [System.Text.Encoding]::UTF8)
@@ -305,7 +635,9 @@ function Assert-PasDeJeu([string]$quoi) {
 # rend son code de sortie (-999 : pas fini dans le delai, il est arrete).
 function Start-Cache([string]$programme, [string]$arguments, [int]$delaiSecondes = 600, [hashtable]$environnement = $null) {
     Assert-PasDeJeu ('le lancement de ' + (Split-Path -Leaf $programme))
-    $variables = @{ 'HNH_LAUNCHER_SANS_FENETRE' = '1'; 'TEMP' = $temp; 'TMP' = $temp }
+    $interdit = Get-LancementInterdit $programme $arguments
+    if ($interdit) { Refuser-Lancement $programme $arguments $interdit; return -997 }
+    $variables = @{ 'HNH_LAUNCHER_SANS_FENETRE' = '1'; 'TEMP' = $temp; 'TMP' = $temp; 'HNH_ESSAIS_EXE_INTERDITS' = '1'; 'HNH_ESSAIS_REFUS' = $refusGarde }
     if ($environnement) { foreach ($k in $environnement.Keys) { $variables[$k] = [string]$environnement[$k] } }
     $anciennes = @{}
     foreach ($k in @($variables.Keys)) {
@@ -324,12 +656,15 @@ function Start-Cache([string]$programme, [string]$arguments, [int]$delaiSecondes
         foreach ($k in @($anciennes.Keys)) { [Environment]::SetEnvironmentVariable($k, $anciennes[$k], 'Process') }
     }
     [System.IO.File]::AppendAllText($lancements, ('{0:o}|{1:o}|{2}|{3}|{4}' -f $debut.ToUniversalTime(), (Get-Date).ToUniversalTime(), $code, $programme, $arguments) + "`r`n", $utf8)
+    Test-RefusLauncher
     return $code
 }
 
 # Lance un petit programme en mode console, sans fenetre, et rend son code et ce qu'il a ecrit.
 function Invoke-Console([string]$programme, [string]$arguments, [int]$delaiSecondes = 60) {
     Assert-PasDeJeu ('le lancement de ' + (Split-Path -Leaf $programme))
+    $interdit = Get-LancementInterdit $programme ''
+    if ($interdit) { Refuser-Lancement $programme $arguments $interdit; return @{ Code = -997; Sortie = $interdit } }
     $psi = New-Object System.Diagnostics.ProcessStartInfo($programme, $arguments)
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
@@ -469,7 +804,10 @@ function Etape-Diagnostic {
     $donnees = Join-Path $d 'donnees'
     $f1 = Join-Path $d 'diagnostic.txt'
     $avant = Get-Instantane
-    $code = Start-Cache $exe ('--diagnostic "{0}" --installation "{1}" --donnees "{2}"' -f $f1, $Modele, $donnees) 300
+    # (1.7.2, incident du 14 dec.) Jamais outil\victory.exe : le repli avec un outil absent (rien n'est cree), puis la doublure.
+    if (-not (Test-Doublure)) { return }
+    $absent = Join-Path $d 'outil-absent\outil-absent.exe'
+    $code = Start-Cache $exe ('--diagnostic "{0}" --installation "{1}" --donnees "{2}" --exe-materiel "{3}"' -f $f1, $Modele, $donnees, $absent) 300
     $apres = Get-Instantane
     Verif 'diagnostic ecrit (texte et JSON)' ($code -eq 0 -and (Test-Path -LiteralPath $f1) -and (Test-Path -LiteralPath ($f1 + '.json'))) "code $code"
     Verif-RienChange 'rien de change chez l''utilisateur pendant le diagnostic' $avant $apres
@@ -494,7 +832,9 @@ function Etape-Rapport {
     $d = Join-Path $racineEssai 'rapport'
     if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
     $avant = Get-Instantane
-    $code = Start-Cache $exe ('--rapport "{0}" --installation "{1}" --donnees "{2}" --resultat "{3}"' -f $d, $Modele, (Join-Path $racineEssai 'diag\donnees'), (Join-Path $d 'resultat.txt')) 300
+    # (1.7.2, incident du 14 dec.) Le diagnostic du rapport passe par la doublure, jamais par outil\victory.exe.
+    if (-not (Test-Doublure)) { return }
+    $code = Start-Cache $exe ('--rapport "{0}" --installation "{1}" --donnees "{2}" --resultat "{3}" --exe-materiel "{4}"' -f $d, $Modele, (Join-Path $racineEssai 'diag\donnees'), (Join-Path $d 'resultat.txt'), $exeMateriel) 300
     $apres = Get-Instantane
     $zip = $null
     if (Test-Path -LiteralPath $d) { $zip = @(Get-ChildItem -LiteralPath $d -Filter 'rapport-hnh-*.zip' | Sort-Object LastWriteTime)[-1] }
@@ -827,13 +1167,13 @@ function Etape-Installation {
     # (Le vrai jeu : sa liste et son fichier de configuration sont lus, rien d'autre ; notre build : copie dans le pack d'essai.)
     $jeuReel = Join-Path $Modele 'jeu'
     if (Test-Path -LiteralPath (Join-Path $jeuReel 'MicrosoftGame.Config')) { $arguments += ' --jeu-reel "' + $jeuReel + '"' }
-    # (1.7.0 : les paquets de la 0.7.1 ; la liste des fichiers officiels de VODKA du launcher est celle de la 0.7.1, un paquet de
-    # la 0.6.3 n'est plus publiable. Sans eux, ceux d'avant, et les controles le disent.)
-    $vodkaReel = $Vodka071
+    # (1.8.0 : les paquets de la 0.7.6 ; la liste des fichiers officiels de VODKA du launcher est celle de la 0.7.6, un paquet
+    # d'une version d'avant n'est plus publiable. Sans eux, ceux d'avant, et les controles le disent.)
+    $vodkaReel = $PaquetVodka
     if (-not (Test-Path -LiteralPath (Join-Path $vodkaReel 'VODKA\vodka.exe'))) { $vodkaReel = Join-Path $Modele 'outil\hnh-vodka' }
     if (Test-Path -LiteralPath (Join-Path $vodkaReel 'VODKA\vodka.exe')) { $arguments += ' --vodka-reel "' + $vodkaReel + '"' }
     # (Le paquet de VODKA tel que publie, que joue "GTA 6" : lu seulement, pour la publication des autres PC, D7.)
-    $vodkaReference = $Reference071
+    $vodkaReference = $ReferenceVodka
     if (-not (Test-Path -LiteralPath (Join-Path $vodkaReference 'VODKA\vodka.exe'))) { $vodkaReference = Join-Path $Modele 'references-copie\vodka-0.6.3' }
     if (Test-Path -LiteralPath (Join-Path $vodkaReference 'VODKA\vodka.exe')) { $arguments += ' --vodka-reference "' + $vodkaReference + '"' }
     # (1.7.0, paragraphe 7 : "VODKA" fait depuis la release officielle extraite.)
@@ -858,6 +1198,39 @@ function Etape-Installation {
 # Les mots interdits (tache 95, 13 dec. 2026) : rien de ce qui part (GitHub, autres PC) ne les contient. Les
 # temoins prouvent que le controle les trouve ; leurs mots sont faits de codes de caracteres (ce script part avec
 # le code).
+function Etape-Coop {
+    Titre 'Le coop a 4 joueurs, la carte graphique perdue, les journaux rassembles : "HNH Launcher.exe" --essai-coop (rien n''est lance)'
+    $d = Join-Path $racineEssai 'coop'
+    if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+    $arguments = '--essai-coop "{0}" --modele "{1}"' -f $d, $Modele
+    # Les vraies archives (lues seulement) : une installation complete et la publication "avec archives", sur D:.
+    $lourd = ''
+    $reelles = ($ArchivesCoop -and (Test-Path -LiteralPath (Join-Path $ArchivesCoop 'larp-v1.2.4-windows-FULL.zip')) -and (Test-Path -LiteralPath (Join-Path $ArchivesCoop '4PlayersCoop-v1.1.0-Windows-x64.zip')) -and (Test-Path -LiteralPath (Join-Path $ArchivesCoop '4PlayersCoop-v1.1.0-Corresponding-Source.zip')))
+    if ($reelles) {
+        $lourd = Join-Path 'D:\HNH-essais' ('hnh-launcher-essai-coop-' + $PID)
+        $arguments += ' --archives-coop "{0}" --travail-lourd "{1}"' -f $ArchivesCoop, $lourd
+        if ($Garder) { $arguments += ' --garder' }
+    } elseif ($ArchivesCoop) { Verif 'les archives du coop sont dans le dossier donne' $false $ArchivesCoop }
+    else { Note '    (sans -ArchivesCoop : l''installation complete depuis les vraies archives et la publication "avec archives" ne sont pas essayees)' }
+    $avant = Get-Instantane
+    $code = Start-Cache $exe $arguments 1200
+    $apres = Get-Instantane
+    $f = Join-Path $d 'essai-coop-resultat.txt'
+    $derniere = '(pas de fichier de resultat)'
+    $complet = $false
+    if (Test-Path -LiteralPath $f) {
+        Copy-Item -LiteralPath $f -Destination (Join-Path $resultats 'essai-coop-resultat.txt') -Force
+        $lignes = [System.IO.File]::ReadAllLines($f, [System.Text.Encoding]::UTF8)
+        foreach ($l in $lignes) { if ($l -match 'ECHEC') { Note "    $l" } }
+        $derniere = @($lignes | Where-Object { $_.Trim() })[-1]
+        $complet = (@($lignes | Where-Object { $_ -match '^OK    install.* depuis les vraies archives' }).Count -eq 1)
+    }
+    Verif 'l''essai du coop passe' ($code -eq 0 -and $derniere -match '^BILAN : \d+ contr.le\(s\) bon\(s\), 0 en ') "code $code ; $derniere"
+    if ($reelles) { Verif 'l''installation complete depuis les vraies archives a ete essayee' $complet $derniere }
+    Verif-RienChange 'rien de change chez l''utilisateur pendant l''essai du coop' $avant $apres
+    if ($lourd -and -not $Garder) { Verif 'le dossier de travail lourd (D:) est retire' (-not (Test-Path -LiteralPath $lourd)) $lourd }
+}
+
 function Etape-Noms {
     Titre 'Mots interdits (controle-noms.py) : fichiers suivis, README du depot, programme compile, packs de l''essai d''installation'
     $base = '-3 -I -X utf8 -B "' + (Join-Path $ici 'controle-noms.py') + '"'
@@ -1450,6 +1823,8 @@ function Etape-Textes {
 Note ''
 Note ('##### Essais de HNH Launcher, le {0:yyyy-MM-dd} a {0:HH:mm:ss} ; etapes : {1} ; dossier : {2}' -f (Get-Date), ($Etapes -join ', '), $racineEssai)
 Assert-PasDeJeu 'le debut des essais'
+Essai-Garde
+Essai-EtapesParDefaut
 foreach ($e in $connues) {
     if ($Etapes -notcontains $e) { continue }
     if ($e -ne 'compiler' -and $e -ne 'controle' -and -not (Test-Path -LiteralPath $exe)) { Note "Pas de programme compile ($exe) : commencer par l'etape compiler."; Finir 1 }
@@ -1464,6 +1839,7 @@ foreach ($e in $connues) {
             'maj' { Etape-Maj }
             'depot' { Etape-Depot }
             'installation' { Etape-Installation }
+            'coop' { Etape-Coop }
             'noms' { Etape-Noms }
             'apercus' { Etape-Apercus }
             'vodka' { Etape-Vodka }
@@ -1477,6 +1853,7 @@ foreach ($e in $connues) {
         Verif "etape $e" $false ("erreur du script : " + $_.Exception.Message + ' (' + $_.InvocationInfo.ScriptLineNumber + ')')
     }
 }
+Test-RefusLauncher
 $code = 0
 if ($script:echecs -gt 0) { $code = 1 }
 Finir $code

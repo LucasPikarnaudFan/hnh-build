@@ -593,10 +593,13 @@ namespace Hnh
                 Ui.Champ("Dossier du rapport", ""),
                 Ui.Saisie(champRapport, Ui.Bouton("Parcourir…", () => { string d = ChoixDossier.Demander(Fenetre, "Choisir le dossier où ranger le rapport", champRapport.Text); if (d != null) champRapport.Text = d; }, null, !E.Occupe)),
                 Ui.Bouton("Créer un rapport", () => Agir(() => CreerRapport()), "Principal", !E.Occupe)));
+            // (1.8.0) Les journaux du launcher et du jeu en un seul fichier, dans Téléchargements (PagesCoop.cs).
+            p.Children.Add(CarteRassemblerJournaux());
             ResultatRapport r = E.DernierRapport;
             if (r != null)
             {
-                var c = Ui.Carte(Ui.Section(r.Reussi ? "Rapport créé" : "Le rapport n'a pas pu être créé"));
+                bool journaux = Path.GetFileName(r.Fichier ?? "").StartsWith("journaux-hnh-", StringComparison.Ordinal);
+                var c = Ui.Carte(Ui.Section(journaux ? (r.Reussi ? "Journaux rassemblés" : "Les journaux n'ont pas pu être rassemblés") : r.Reussi ? "Rapport créé" : "Le rapport n'a pas pu être créé"));
                 var pc = (StackPanel)c.Child;
                 if (r.Reussi)
                 {

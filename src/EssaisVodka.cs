@@ -114,6 +114,7 @@ namespace Hnh
                 Vodka071(d, modele);
                 CorrectifGameDir(d, modele);
                 Config171(d, modele, e);
+                Lot172(d, modele, e);
                 Banc(d, e);
                 MessagesLongs(d, e);
                 ParPcEtReglages();
@@ -1212,23 +1213,23 @@ namespace Hnh
             Vodka.Choisir(f, "");
             f.Config = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8));
             string ah = LancementVodka.Partie(f, hb, ImageVodka.De("1440e"), "2560x1440", false).Arguments;
-            Verif("autre PC, HNH build, config BASSE (4070, 16 Go) : -Reglages porte « carte 12 Go » et « PC 16 Go », rien d'autre", ah.EndsWith(" -Reglages \"" + c12 + "," + p16 + "\"", StringComparison.Ordinal) && !ah.Contains("jouer.ps1"), ah);
+            Verif("autre PC, HNH build, config BASSE (4070, 16 Go) : -Reglages porte le niveau « basse » (1.7.2), « carte 12 Go » et « PC 16 Go », rien d'autre", ah.EndsWith(" -Reglages \"LARP_HNH_PREREGLAGE=basse," + c12 + "," + p16 + "\"", StringComparison.Ordinal) && !ah.Contains("jouer.ps1"), ah);
             string av = LancementVodka.Partie(f, vo, ImageVodka.De("1440e"), "2560x1440", false).Arguments;
-            Verif("autre PC, « VODKA » : aucun préréglage (tel que son auteur le publie)", !av.Contains("LARP_ALIAS_SHARE") && !av.Contains("LARP_ARENA_KEEP"), av);
+            Verif("autre PC, « VODKA » : aucun préréglage (tel que son auteur le publie)", !av.Contains("LARP_ALIAS_SHARE") && !av.Contains("LARP_ARENA_KEEP") && !av.Contains("LARP_HNH_PREREGLAGE"), av);
             f.PrereglagesCoupes = true;
             string ar = LancementVodka.Partie(f, hb, ImageVodka.De("1440"), "2560x1440", false).Arguments;
             Verif("« Revenir aux réglages d'origine » : HNH build sans aucun préréglage", !ar.Contains("LARP_ALIAS_SHARE") && !ar.Contains("LARP_ARENA_KEEP") && !ar.Contains("-Reglages"), ar);
             f.PrereglagesCoupes = false;
             f.Config = ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", go(31.8));
             string ag = LancementVodka.Partie(f, hb, ImageVodka.De("1440n"), "2560x1440", false).Arguments;
-            Verif("autre PC en GROSSE : aucune variable", !ag.Contains("-Reglages"), ag);
+            Verif("autre PC en GROSSE : son niveau seul (1.7.2 : LARP_HNH_PREREGLAGE=grosse, la base de HNH build)", ag.EndsWith(" -Reglages \"LARP_HNH_PREREGLAGE=grosse\"", StringComparison.Ordinal), ag);
             EtatVodka bancEssai = Etat(false, Path.Combine(autre, "banc", "jouer.ps1"), Faux(autre, "vodka", @"references-copie\vodka-0.6.3", true), hb);
             Vodka.Choisir(bancEssai, "");
             bancEssai.Config = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8));
             string ab = LancementVodka.Partie(bancEssai, bancEssai.De("vodka"), ImageVodka.De("1440e"), "2560x1440", true).Arguments;
             string ap = LancementVodka.Partie(bancEssai, hb, ImageVodka.De("1440"), "2560x1440", false).Arguments;
             Verif("PC du banc : le banc reçoit le 2K DLSS Qualité pour le 2K DLSS Équilibré, sans variable ; un paquet hors banc n'en reçoit pas non plus",
-                ab.EndsWith("-Paquet vodka -Image 1440 -Simuler", StringComparison.Ordinal) && !ab.Contains("-Reglages") && !ap.Contains("LARP_ALIAS_SHARE") && !ap.Contains("LARP_ARENA_KEEP"), ab + " | " + ap);
+                ab.EndsWith("-Paquet vodka -Image 1440 -Simuler", StringComparison.Ordinal) && !ab.Contains("-Reglages") && !ap.Contains("LARP_ALIAS_SHARE") && !ap.Contains("LARP_ARENA_KEEP") && !ap.Contains("LARP_HNH_PREREGLAGE"), ab + " | " + ap);
 
             // 4. Chantier P4 : quand le paquet pose LARP_HNH_PLACEMENT = '1', les fils de hnh-pc.ini ne passent plus.
             string pq = Path.Combine(d, "config-171", "placement");
@@ -1354,6 +1355,205 @@ namespace Hnh
                 && CopieLauncher.PlusRecent(cible, "1.7.1", inst, versionDe("9.9.9")) == null && CopieLauncher.PlusRecent(bureau, "1.7.1", "", versionDe("9.9.9")) == null
                 && CopieLauncher.PlusRecent(bureau, "1.7.1", Path.Combine(d, "config-171", "sans-launcher"), versionDe("9.9.9")) == null;
             Verif("une copie du launcher (le Bureau) lance celui de l'installation s'il est plus récent (1.7.2, 1.10.0) ; sinon elle reste (même version, plus ancien, illisible, elle-même, pas d'installation)", redirige && reste);
+        }
+
+        // ---------- (1.7.2) Le préréglage de HNH build (C6), le PC du banc à deux gardes (m3), m1, le kit « VODKA » ----------
+
+        static void Lot172(string d, string modele, EtatVodka reel)
+        {
+            Titre("1.7.2 : préréglage de HNH build (LARP_HNH_PREREGLAGE), PC du banc à deux gardes, texte sous la BASSE, ligne de la console du kit « VODKA »");
+            const long Gio = 1L << 30;
+            Func<double, long> go = x => (long)(x * Gio);
+            const string c12 = "LARP_ALIAS_SHARE=1,LARP_TEX_BLOCK_MB=32,LARP_CARD_HEAP_MB=64", p16 = "LARP_ARENA_KEEP=64";
+
+            // 1. Le niveau passe à HNH build pour les trois configs, jamais « auto » ; rien sous la BASSE, en config inconnue, ni à « VODKA ».
+            string autre = Path.Combine(d, "config-172", "autre-pc");
+            PaquetVodka hb = Faux(autre, "vodka-publie", @"outil\vodka", true), vo = Faux(autre, "vodka-officiel", @"outil\vodka-officiel", true);
+            EtatVodka f = Etat(false, "", hb, vo);
+            Vodka.Choisir(f, "");
+            Func<ConfigPc, PaquetVodka, string> args = (c, p) => { f.Config = c; return LancementVodka.Partie(f, p, ImageVodka.De("1440"), "2560x1440", false).Arguments; };
+            string moy = args(ConfigPc.Classer("NVIDIA GeForce RTX 5070", go(11.94), "DirectX", go(31.8)), hb);
+            string bas = args(ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(31.8)), hb);
+            string sous = args(ConfigPc.Classer("NVIDIA GeForce RTX 4060", go(7.8), "DirectX", go(15.8)), hb);
+            string inc = args(ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", 0), hb);
+            string moyV = args(ConfigPc.Classer("NVIDIA GeForce RTX 5070", go(11.94), "DirectX", go(31.8)), vo);
+            Verif("HNH build reçoit le niveau de la config, en tête : MOYENNE (5070) « moyenne » puis « carte 12 Go » ; BASSE par son indice (4070, 32 Go) « basse » puis « carte 12 Go »",
+                moy.EndsWith(" -Reglages \"LARP_HNH_PREREGLAGE=moyenne," + c12 + "\"", StringComparison.Ordinal) && bas.EndsWith(" -Reglages \"LARP_HNH_PREREGLAGE=basse," + c12 + "\"", StringComparison.Ordinal), moy + " | " + bas);
+            Verif("sous la BASSE (4060 8 Go, 16 Go) : « PC 16 Go » seul, sans niveau ; config inconnue (RAM non lue) : rien ; « VODKA » : rien ; jamais « auto »",
+                sous.EndsWith(" -Reglages \"" + p16 + "\"", StringComparison.Ordinal) && !sous.Contains("LARP_HNH_PREREGLAGE") && !inc.Contains("-Reglages") && !moyV.Contains("LARP_HNH_PREREGLAGE")
+                && !new[] { moy, bas, sous, inc, moyV }.Any(a => a.IndexOf("=auto", StringComparison.OrdinalIgnoreCase) >= 0), sous + " | " + inc + " | " + moyV);
+            ConfigPc moyenne = ConfigPc.Classer("NVIDIA GeForce RTX 5070", go(11.94), "DirectX", go(31.8));
+            string nm = string.Join(" et ", moyenne.NomsPasses()), ng = string.Join(" et ", ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", go(31.8)).NomsPasses()),
+                ns = string.Join(" et ", ConfigPc.Classer("NVIDIA GeForce RTX 4060", go(7.8), "DirectX", go(15.8)).NomsPasses());
+            Verif("les mots montrés au joueur : « MOYENNE » et « carte 12 Go » ; GROSSE : son niveau seul ; sous la BASSE : « PC 16 Go » seul ; la variable elle-même reste dans « Technique »",
+                nm == "« MOYENNE » et « carte 12 Go »" && ng == "« GROSSE »" && ns == "« PC 16 Go »" && moyenne.VariablePrereglage == "LARP_HNH_PREREGLAGE=moyenne", nm + " | " + ng + " | " + ns);
+
+            // 2. Revue 1.7.1, m1 : sous la BASSE, le texte ne dit plus que VODKA prend seul la Series S.
+            string pq = ConfigPc.Classer("NVIDIA GeForce RTX 4060", go(7.8), "DirectX", go(31.8)).Pourquoi;
+            Verif("sous la BASSE : le texte dit que le jeu garde la Series X de notre lancement (plus « VODKA y prend seul le profil Series S »)", !pq.Contains("Series S") && pq.Contains("Series X"), pq);
+
+            // 3. Revue 1.7.1, m3 : le PC du banc a deux gardes ; jouer.ps1 vu une fois dans une installation, reglages.json le garde.
+            string racine = Path.Combine(d, "config-172", "installation");
+            string jouer = Path.Combine(racine, "references-copie", "banc-larp131", "jouer.ps1");
+            Texte(jouer, "# essai : jamais lance\r\n");
+            var et = new Etat { Racine = racine, Reglages = new ReglagesAppli() };
+            Horizon.LireVodka(et);
+            bool vu = et.Vodka.BancJouer.Length > 0 && et.Vodka.PcDuBanc && Chemins.Memes(et.Reglages.BancVu, racine) && Chemins.Memes(ReglagesAppli.Charger().BancVu, racine);
+            File.Delete(jouer);
+            var et2 = new Etat { Racine = racine, Reglages = ReglagesAppli.Charger() };
+            Horizon.LireVodka(et2);
+            et2.Vodka.Config = ConfigPc.Classer("NVIDIA GeForce RTX 4070", go(11.72), "DirectX", go(15.8));
+            bool range = et2.Vodka.BancJouer.Length == 0 && et2.Vodka.BancVu && et2.Vodka.PcDuBanc && !et2.Vodka.PartieMesuree(new PaquetVodka { Cle = "vodka" }) && et2.Vodka.Prereglages(hb).Count == 0;
+            string ailleurs = Path.Combine(d, "config-172", "autre-installation");
+            Directory.CreateDirectory(ailleurs);
+            var et3 = new Etat { Racine = ailleurs, Reglages = ReglagesAppli.Charger() };
+            Horizon.LireVodka(et3);
+            bool autreInst = !et3.Vodka.PcDuBanc && Chemins.Memes(et3.Reglages.BancVu, racine);
+            Verif("PC du banc : jouer.ps1 vu une fois, reglages.json le garde (« banc_vu ») ; le banc rangé, ce PC reste celui du banc (ni partie mesurée, ni préréglage) ; une autre installation n'est pas concernée",
+                vu && range && autreInst, "vu " + vu + ", rangé " + range + ", autre installation " + autreInst);
+            Verif("le vrai PC (installation lue) reste celui du banc", reel.PcDuBanc);
+
+            // 4. Le kit « VODKA » : la ligne de la console de notre base devient celle du kit, avec la même version, après le bloc seulement.
+            const string bloc = "# HNH-REGLAGES debut (essai)\n$env:LARP_SUBMIT_AHEAD = '1'\n# HNH-REGLAGES fin\n";
+            string l071 = Setup.ConsoleNotreBase + "0.7.1 (skuza) : ' + $exe)", l063 = Setup.ConsoleKitVodka + "0.7.1 (skuza) : ' + $exe)";
+            string l076 = l071.Replace("0.7.1", "0.7.6"), k076 = l063.Replace("0.7.1", "0.7.6");
+            bool synth = k076 == "Write-Host ('VODKA 0.7.6 (skuza) : ' + $exe)" && Setup.SansBlocHnh(bloc + l076 + "\nb\n") == k076 + "\nb\n"
+                && Setup.SansBlocHnh("a\n" + bloc + l071 + "\nb\n") == "a\n" + l063 + "\nb\n"
+                && Setup.SansBlocHnh("a\r\n" + bloc.Replace("\n", "\r\n") + l071 + "\r\n") == "a\r\n" + l063 + "\r\n"
+                && Setup.SansBlocHnh("a\n" + l071 + "\n") == "a\n" + l071 + "\n"
+                && Setup.SansBlocHnh(l071 + "\n" + bloc + "b\n") == l071 + "\nb\n";
+            string lbReel = Path.Combine(modele, "outil", "hnh-vodka", "VODKA", "launch-banc.ps1");
+            string tReel = File.Exists(lbReel) ? File.ReadAllText(lbReel, Encoding.ASCII) : "";
+            string kitReel = Setup.SansBlocHnh(tReel);
+            bool reelBon = tReel.Contains("# HNH-REGLAGES fin") && tReel.Contains(Setup.ConsoleNotreBase) && !kitReel.Contains("HNH build sur") && kitReel.Contains(Setup.ConsoleKitVodka);
+            Verif("kit « VODKA » : après le bloc HNH-REGLAGES, « HNH build sur VODKA x.y.z (skuza) » devient « VODKA x.y.z (skuza) », même version (fins de ligne gardées ; avant le bloc ou sans bloc, rien ne change) ; le kit fait de notre launch-banc.ps1 installé (lu seulement) ne dit plus « HNH build »",
+                synth && reelBon, "synthèse " + synth + ", vrai fichier " + reelBon + " (" + tReel.Length + " caractères)");
+
+            // 6. Revue de K4 (90bf345) : LARP_HNH_RAM_TOTALE_MO est réservée au banc. Le launcher ne la pose jamais : de LARP_HNH_, il
+            // ne passe que LARP_HNH_PREREGLAGE (et, s'il est allumé un jour, LARP_HNH_REGLAGE_CONFIG=1). Et le bloc HNH-REGLAGES des
+            // launch-banc.ps1 lus sur ce PC (HNH build installé et les paquets trouvés) ne la contient jamais. La vérification du
+            // bloc est d'abord essayée sur deux textes faits ici (l'un avec la variable, l'autre sans).
+            Func<string, string> blocHnh = texte =>
+            {
+                var sb = new StringBuilder();
+                bool dans = false;
+                foreach (string l in (texte ?? "").Replace("\r\n", "\n").Split('\n'))
+                {
+                    if (!dans && l.StartsWith("# HNH-REGLAGES debut", StringComparison.Ordinal)) { dans = true; continue; }
+                    if (dans && l == "# HNH-REGLAGES fin") { dans = false; continue; }
+                    if (dans) sb.Append(l).Append('\n');
+                }
+                return sb.ToString();
+            };
+            Func<string, bool> avecRam = x => x.IndexOf("RAM_TOTALE_MO", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool temoins = avecRam(blocHnh("a\r\n# HNH-REGLAGES debut (essai)\r\n$env:LARP_HNH_RAM_TOTALE_MO = '32768'\r\n# HNH-REGLAGES fin\r\nb\r\n"))
+                && !avecRam(blocHnh("$env:LARP_HNH_RAM_TOTALE_MO = '32768'\n# HNH-REGLAGES debut (essai)\n$env:LARP_SUBMIT_AHEAD = '1'\n# HNH-REGLAGES fin\n"));
+            string gro = args(ConfigPc.Classer("NVIDIA GeForce RTX 5080", go(15.92), "DirectX", go(31.8)), hb);
+            var passes = new[] { gro, moy, bas, sous, inc, moyV };
+            var nomsHnh = passes.SelectMany(a => Regex.Matches(a, @"LARP_HNH_[A-Z0-9_]+").Cast<Match>().Select(m => m.Value)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+            bool lanceurSans = !passes.Any(avecRam) && nomsHnh.All(x => x == ConfigPc.VariableNiveau || x == "LARP_HNH_REGLAGE_CONFIG")
+                && !ConfigPc.VariablesCarte12Go.Concat(ConfigPc.VariablesPc16Go).Any(avecRam);
+            var fichiers = new List<string> { Path.Combine(modele, "outil", "hnh-vodka", "VODKA", "launch-banc.ps1") };
+            foreach (PaquetVodka pv in reel.Paquets) if (!string.IsNullOrEmpty(pv.Lanceur) && !fichiers.Any(x => Chemins.Memes(x, pv.Lanceur))) fichiers.Add(pv.Lanceur);
+            var lus = new List<string>();
+            var fautifs = new List<string>();
+            foreach (string lb in fichiers)
+            {
+                if (!File.Exists(lb)) continue;
+                string bl = blocHnh(File.ReadAllText(lb, Encoding.UTF8));
+                lus.Add(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(lb))) + " (bloc : " + bl.Split('\n').Count(x => x.Trim().Length > 0) + " ligne(s))");
+                if (avecRam(bl)) fautifs.Add(lb);
+            }
+            Verif("revue de K4 : LARP_HNH_RAM_TOTALE_MO (réservée au banc) n'est jamais posée par le launcher (de LARP_HNH_, seulement le niveau) ni dans le bloc HNH-REGLAGES des launch-banc.ps1 de ce PC",
+                temoins && lanceurSans && lus.Count > 0 && fautifs.Count == 0,
+                "témoins " + temoins + " ; passées par le launcher : " + (nomsHnh.Count > 0 ? string.Join(", ", nomsHnh) : "aucune") + " ; lus : " + string.Join(", ", lus)
+                + (fautifs.Count > 0 ? " ; AVEC la variable : " + string.Join(", ", fautifs) : ""));
+
+            // 5. Revue 1.7.1, r5 : sans diagnostic, le matériel se lit sur un autre fil que celui qui demande la config (au
+            // lancement, celui de l'écran). Le matériel d'essai : une 5070 et 31,8 Gio de RAM (MOYENNE).
+            int filEssai = Thread.CurrentThread.ManagedThreadId, filLu = -1;
+            Action<Diagnostic> avantM = Diagnostiquer.MaterielEssai;
+            Diagnostiquer.MaterielEssai = dg => { filLu = Thread.CurrentThread.ManagedThreadId; dg.CarteDx = new Dxgi.Carte { Nom = "NVIDIA GeForce RTX 5070", Memoire = go(11.94), Ordre = "essai" }; dg.RamUtilisable = go(31.8); };
+            ConfigPc lue = null;
+            try { lue = ConfigPc.LireHorsEcran(null).Result; }
+            finally { Diagnostiquer.MaterielEssai = avantM; }
+            ConfigPc avecDiag = ConfigPc.LireHorsEcran(new Diagnostic { RamUtilisable = go(15.8), CarteDx = new Dxgi.Carte { Nom = "NVIDIA GeForce RTX 4070", Memoire = go(11.72), Ordre = "essai" } }).Result;
+            Verif("sans diagnostic, la config se lit sur un autre fil que celui qui la demande (la fenêtre ne gèle pas) : MOYENNE ; avec un diagnostic, il sert tel quel : BASSE",
+                filLu > 0 && filLu != filEssai && lue != null && lue.Niveau == ConfigPc.Moyenne && avecDiag.Niveau == ConfigPc.Basse, "fil " + filLu + " / " + filEssai + " ; " + (lue != null ? lue.Niveau : "rien") + " ; " + avecDiag.Niveau);
+
+            // (1.7.2, incident du 14 déc. 2026) Le garde-fou des essais (GardeEssais) : ce qu'il refuse, ce qu'il laisse passer,
+            // puis deux vrais refus (LancementVodka.Lancer, Programmes.Executer), sans rien lancer ni créer. Ces deux refus-là,
+            // provoqués par cet essai, ne sont pas notés pour essais.ps1 (HNH_ESSAIS_REFUS retiré le temps de l'essai).
+            string psG = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+            string cmdG = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+            const string banc = @"C:\GTA6-PC\references-copie\banc-larp131";
+            var refuses = new[]
+            {
+                new[] { @"C:\GTA6-PC\outil\victory.exe", "hardware" }, new[] { @"D:\x\VODKA\vodka.exe", "" }, new[] { @"D:\x\vodka-launcher.exe", "" },
+                new[] { @"D:\x\VODKA-Setup.exe", "" }, new[] { @"D:\x\larp.exe", "" }, new[] { @"D:\x\LarpCity-1.3.1.exe", "" },
+                new[] { @"D:\x\game_scarlett_master.exe", "" }, new[] { @"D:\x\larp-amd-main\outil.exe", "" },
+                new[] { "", "\"" + psG + "\" -NoProfile -File \"D:\\x\\VODKA\\launch-banc.ps1\" -Reglages \"a=b\"" },
+                new[] { "", "\"" + psG + "\" -NoProfile -File \"D:\\x\\banc\\jouer.ps1\" -Paquet vodka -Image 1440" },
+                // (1.7.2, revue de 5262bd9) Apostrophes, noms sans .exe, tous les noms de victory, VODKA, larp et du jeu, toute la liste des règles (les mêmes
+                // cas que Essai-Garde d'essais.ps1).
+                new[] { @"C:\GTA6-PC\outil\victory", "hardware" }, new[] { "\"C:\\GTA6-PC\\outil\\victory\"", "hardware" },
+                new[] { "", "\"C:\\GTA6-PC\\outil\\victory\" hardware" }, new[] { "", "victory hardware" },
+                new[] { psG, "-NoProfile -Command & 'C:\\GTA6-PC\\outil\\victory.exe' hardware" },
+                new[] { psG, "-NoProfile -Command Start-Process 'D:\\x\\VODKA\\vodka' -ArgumentList run" },
+                new[] { cmdG, "/d /c victory hardware" }, new[] { cmdG, "/d /s /c \"start /b LarpCity-1.3.1\"" }, new[] { psG, "-NoProfile vodka" },
+                new[] { psG, "-NoProfile -Command Start-Process -FilePath larp-launcher" }, new[] { cmdG, "/c \"call game_scarlett_master\"" },
+                new[] { @"D:\x\larp-launcher.exe", "" }, new[] { @"D:\x\VODKA.exe", "" }, new[] { @"D:\x\VIctory.exe", "" }, new[] { @"D:\x\larp-amd-4.5.1.exe", "" },
+                new[] { @"D:\x\Larp City 1.3.1.exe", "" }, new[] { @"D:\x\VODKA\Uninstall.exe", "" }, new[] { @"D:\x\LarpCity-1.3.1-amd\Larp\bin\outil.exe", "" },
+                new[] { cmdG, @"/c 'D:\x\larp\bin\larp.exe' nvprofile" },
+                new[] { cmdG, "/c \"" + banc + "\\lancer-tout.cmd\"" }, new[] { cmdG, "/c \"" + banc + "\\LANCER-LE-BANC.cmd\"" },
+                new[] { cmdG, "/c " + banc + "\\LANCER-SERIE-C1.cmd" }, new[] { cmdG, "/c \"" + banc + "\\lancer-tout.cmd\" -Simuler" },
+                new[] { cmdG, "/c \"C:\\GTA6-PC\\references-copie\\series-x.cmd\"" }, new[] { cmdG, @"/c D:\x\Larp\series-s.cmd" },
+                new[] { cmdG, "/c \"D:\\x\\2b-Optional-Defender-Exclusion-RunAsAdmin.bat\"" }, new[] { cmdG, "/c \"" + banc + "\\GTA 6.cmd\"" },
+                new[] { psG, "-NoProfile -File \"D:\\x\\Larp\\bin\\launch.ps1\"" }, new[] { psG, @"-File 'D:\x\Larp\bin\configure.ps1'" }, new[] { cmdG, @"/c D:\x\Larp\configure.cmd" },
+                new[] { cmdG, @"/c D:\x\Larp\update-from-old-folder.cmd" }, new[] { psG, @"-File D:\x\VODKA\scripts\get-runtimes.ps1" }, new[] { cmdG, @"/c C:\GTA6-PC\tools\Get-Trace.cmd" },
+                new[] { psG, "-NoProfile -File \"" + banc + "\\lancer-suivant.ps1\"" }, new[] { cmdG, "/c \"" + banc + "\\jouer.cmd\" vodka /simuler" },
+                new[] { cmdG, "/c \"" + banc + "\\jouer.cmd\" -Simuler & \"" + banc + "\\jouer.cmd\" vodka" },
+                new[] { @"C:\GTA6-PC\HNH Launcher.exe", "--essai \"x\"" },
+            };
+            var permis = new[]
+            {
+                new[] { "", "\"" + psG + "\" -NoProfile -ExecutionPolicy Bypass -File \"D:\\x\\banc\\jouer.ps1\" -Paquet vodka -Image 1440 -Simuler" },
+                new[] { "", "\"" + psG + "\" -NoProfile -ExecutionPolicy Bypass -File \"D:\\x\\fin-longue\\launch-banc-42.ps1\"" },
+                new[] { @"D:\x\sortie\essai\essai-materiel.exe", "hardware" }, new[] { @"D:\x\outil-absent\outil-absent.exe", "hardware" },
+                new[] { "", "\"" + psG + "\" -NoProfile -ExecutionPolicy Bypass -File '" + banc + "\\jouer.ps1' -Paquet vodka -Image 1440 -Simuler" },
+                new[] { "", "\"" + psG + "\" -NoProfile -ExecutionPolicy Bypass -File \"D:\\x\\banc\\jouer.ps1\" -Paquet hnh-vodka -Image 1440 -Partie depart -Simuler" },
+                new[] { psG, "-NoProfile -File \"" + banc + "\\lancer-suivant.ps1\" -Simuler" },
+                new[] { cmdG, "/c \"" + banc + "\\lancer-tout.cmd\" /simuler" }, new[] { cmdG, "/c \"" + banc + "\\LANCER-LE-BANC.cmd\" /simuler" },
+                new[] { cmdG, "/c " + banc + "\\LANCER-SERIE-C1.cmd /simuler" },
+                new[] { @"D:\x\sortie\HNH Launcher.exe", "--apercus \"x\" --vodka --installation \"D:\\x\\VODKA\" --donnees \"y\" --exe-materiel \"D:\\x\\sortie\\essai\\essai-materiel.exe\"" },
+                new[] { "git", "--work-tree \"D:\\x\\vodka\" status" }, new[] { psG, "-NoProfile -Command \"Write-Output 'le build vodka'\"" },
+                new[] { @"D:\x\sortie\HNH Launcher.exe", "--installation=D:\\x\\larp --donnees \"y\"" },
+            };
+            List<string> fauxG = refuses.Where(x => GardeEssais.Raison(x[0], x[1]) == null).Select(x => "laisse passer : " + x[0] + " " + x[1])
+                .Concat(permis.Where(x => GardeEssais.Raison(x[0], x[1]) != null).Select(x => "refuse à tort : " + x[0] + " " + x[1] + " (" + GardeEssais.Raison(x[0], x[1]) + ")")).ToList();
+            Verif("garde-fou des essais : les " + refuses.Length + " lancements interdits sont reconnus (victory, VODKA, larp et le jeu sous tous leurs noms, avec ou sans .exe, entre guillemets ou apostrophes ; leurs dossiers ; launch-banc.ps1, launch.ps1, configure, get-runtimes, Get-*.cmd, series-*.cmd, GTA 6.cmd, le .bat de Defender ; le banc sans -Simuler ou /simuler ; le launcher installé) ; les " + permis.Length + " des essais passent",
+                fauxG.Count == 0, string.Join(" | ", fauxG));
+            string avantRefus = Environment.GetEnvironmentVariable(GardeEssais.VariableRefus), avantActif = Environment.GetEnvironmentVariable(GardeEssais.Variable);
+            string dGarde = Path.Combine(d, "garde");
+            LancementVodka.Resultat rg;
+            Programmes.Resultat pg;
+            try
+            {
+                Environment.SetEnvironmentVariable(GardeEssais.VariableRefus, null);
+                Environment.SetEnvironmentVariable(GardeEssais.Variable, "1");
+                rg = LancementVodka.Lancer(new LancementVodka.Commande { Programme = psG, Arguments = "-NoProfile -File \"" + Path.Combine(dGarde, "VODKA", "launch-banc.ps1") + "\"", Dossier = d },
+                    Path.Combine(dGarde, "VODKA", "vodka.exe"), Path.Combine(dGarde, "sortie.txt"), null, null, CancellationToken.None);
+                pg = Programmes.Executer(Path.Combine(dGarde, "outil", "victory.exe"), "hardware", 5000);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(GardeEssais.VariableRefus, avantRefus);
+                Environment.SetEnvironmentVariable(GardeEssais.Variable, avantActif);
+            }
+            const string motRefus = "refusé par le garde-fou des essais";
+            Verif("garde-fou : pendant les essais, launch-banc.ps1 (LancementVodka.Lancer) et victory.exe (Programmes.Executer) sont refusés avant tout lancement, rien n'est créé",
+                !rg.Lance && rg.Erreur != null && rg.Erreur.StartsWith(motRefus, StringComparison.Ordinal) && !pg.Lance && pg.Probleme != null && pg.Probleme.StartsWith(motRefus, StringComparison.Ordinal) && !Directory.Exists(dGarde),
+                (rg.Erreur ?? "(launch-banc.ps1 lancé !)") + " / " + (pg.Probleme ?? "(victory.exe lancé !)"));
         }
 
         static IEnumerable<List<string>> Prereglages(EtatVodka e, ConfigPc c)

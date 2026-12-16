@@ -21,13 +21,27 @@ BASES = {
         'archive_amont_sha': '3cbc2e5131e075f3ea7a879d24c4738499db35a050df0030df3ba2e5f06862de',
         'archive_amont_fichiers': 1063,
     },
+    # (16 dec. 2026) La 0.7.6 : l'archive lue est celle de la branche main de l'auteur, a ce commit.
+    '0.7.6': {
+        'base': '40d68b3',
+        'amont': '0f331e0875b1fec4acfb663a098a4d4bd7bc0fdc',
+        'archive_amont_sha': 'fbcc70e9be0f2b42c78ef8e852bd25b2cd16f22e657a451322429e2e09626cdc',
+        'archive_amont_fichiers': 1217,
+    },
 }
+URL_VODKA = 'https://github.com/skuza-oss/vodka/releases/download/v%s/vodka-win64.zip'
 # Les sources des shaders de remplacement (si le build les change, ses shaders ne sont plus ceux de la release officielle).
 SOURCES_SHADERS = ['shaders', 'apps/larp/build.rs', 'crates/larp-gpu/build.rs', ':(glob)**/*.hlsl', ':(glob)**/*.hlsli']
 RACINE_PAQUET = 'outil/vodka/'
 RETOUR = '# Retour arriere : dans le launcher HNH, "Revenir a la version precedente" (la publication d\'avant reste sur ce PC).'
 RE_ENV = re.compile(r"^\$env:(LARP_[A-Z0-9_]+) = '([^']*)'$")
 RE_MESURE = re.compile(r'^LARP_HNH_(SONDE|LATENCE)')
+# (14 dec.) tools\faire-launch-banc.ps1 et outil\installer-build-hnh.ps1 (base VODKA 0.7.1) refont une ligne hors du bloc
+# HNH-REGLAGES, apres lui : le texte de la console "Write-Host ('VODKA 0.6.3 (skuza) : '" devient "Write-Host ('HNH build
+# sur VODKA 0.7.1 (skuza) : '" (-replace de PowerShell : sans tenir compte de la casse, en debut de ligne).
+# (16 dec. 2026) Toutes les versions : le kit du launcher 1.8.0 dit "VODKA 0.7.6 (skuza)", celui d'avant "VODKA 0.6.3 (skuza)".
+RE_CONSOLE_063 = re.compile(r"^Write-Host \('VODKA \d+\.\d+\.\d+ \(skuza\) : '", re.IGNORECASE | re.ASCII)
+CONSOLE_VODKA = "Write-Host ('HNH build sur VODKA %s (skuza) : '"
 DOSSIERS_RUNTIMES = ('d3d12', 'dlss', 'fsr', 'xess', 'streamline')
 LAISSES_OFFICIELS = ('vodka-launcher.exe', 'vodka.exe')
 PREFIXES_LAISSES = ('linux/', 'scripts/')
@@ -128,8 +142,10 @@ def lire_build_txt(p):
 
 
 # Notre launch-banc.ps1 : le kit du banc + le bloc HNH-REGLAGES (nos reglages). La ligne de retour arriere du bloc
-# (des chemins de ce PC) devient celle du launcher ; hors du bloc, le texte doit etre le kit, octet pour octet.
-def neutre_launch_banc(chemin, kit):
+# (des chemins de ce PC) devient celle du launcher ; hors du bloc, le texte doit etre le kit, octet pour octet, ou le kit
+# refait par la regle de faire-launch-banc.ps1 (14 dec., base 0.7.1 : RE_CONSOLE_063 sur toutes ses lignes qui suivent le
+# bloc) ; rien d'autre. Ce qui part est notre texte, tel quel.
+def neutre_launch_banc(chemin, kit, vv='0.7.1'):
     try:
         texte = open(chemin, 'rb').read().decode('ascii')
     except UnicodeDecodeError:
@@ -161,7 +177,14 @@ def neutre_launch_banc(chemin, kit):
     neutre = fin.join(sortie)
     hors = fin.join(l for i, l in enumerate(sortie) if not (d0 <= i <= d1))
     if hors != kit_t:
-        stop('launch-banc.ps1 : hors du bloc HNH-REGLAGES, il differe du kit du banc de la precedente : ' + chemin)
+        # Les lignes du kit qui suivent le bloc sont celles d'apres "# HNH-REGLAGES fin" dans le notre (la regle ne touche
+        # qu'elles) ; celles d'avant restent le kit.
+        kl = kit_t.split(fin)
+        kit_071 = fin.join(kl[:d0] + [RE_CONSOLE_063.sub(lambda m: CONSOLE_VODKA % vv, l, count=1) for l in kl[d0:]])
+        if kit_071 == kit_t or hors != kit_071:
+            stop('launch-banc.ps1 : hors du bloc HNH-REGLAGES, il differe du kit du banc de la precedente : ' + chemin)
+        print('launch-banc.ps1 : hors du bloc, le kit avec la ligne de la console de la base ' + vv + ' ("HNH build sur VODKA ' + vv +
+              ' (skuza)", regle de faire-launch-banc.ps1) : accepte, il part tel quel')
     chemins = [l for l in sortie if re.search(r'[A-Za-z]:\\', l)]
     if chemins:
         stop('launch-banc.ps1 : un chemin de disque reste dans le bloc : ' + chemins[0][:160])
@@ -246,6 +269,17 @@ def preparer(a):
     if len(urls) != 1:
         stop('la precedente ne nomme pas une seule release officielle de VODKA : %d' % len(urls))
     url_vodka, sha_archive = urls.pop()
+    if a.vodka:
+        # (16 dec. 2026) Le build passe a une VODKA plus recente que celle de la precedente : sa release officielle, dont
+        # l'empreinte doit etre celle du SHA256SUMS.txt de l'auteur, range a cote de l'archive.
+        m = re.search(r'/download/v(\d+\.\d+\.\d+)/', url_vodka or '')
+        if not m or version_tuple(a.vodka) <= version_tuple(m.group(1)):
+            stop('--vodka %s n\'est pas plus recente que celle de la precedente (%s)' % (a.vodka, m.group(1) if m else '?'))
+        sommes = os.path.join(os.path.dirname(os.path.abspath(a.zip)), 'SHA256SUMS.txt')
+        dits = [l.split()[0].lower() for l in open(sommes, encoding='utf-8') if l.split()[1:] and l.split()[1].lstrip('*') == 'vodka-win64.zip'] if os.path.isfile(sommes) else []
+        if len(dits) != 1:
+            stop('pas d\'empreinte de vodka-win64.zip dans ' + sommes)
+        url_vodka, sha_archive = URL_VODKA % a.vodka, dits[0]
     if sha(a.zip) != sha_archive:
         stop('la release officielle donnee (%s) n\'est pas celle de la precedente (SHA-256 %s)' % (a.zip, sha_archive))
     m = re.search(r'/download/v(\d+\.\d+\.\d+)/', url_vodka or '')
@@ -286,7 +320,7 @@ def preparer(a):
     lb = os.path.abspath(a.launch_banc) if a.launch_banc else os.path.join(bd, 'VODKA', 'launch-banc.ps1')
     if not os.path.isfile(lb):
         stop('pas de launch-banc.ps1 pour ce build (-LaunchBanc) : ' + lb)
-    lb_neutre, reglages = neutre_launch_banc(lb, open(p_kit, 'rb').read())
+    lb_neutre, reglages = neutre_launch_banc(lb, open(p_kit, 'rb').read(), vv)
     mesure = [k for k, _ in reglages if RE_MESURE.match(k)]
     if mesure:
         attention('reglages de mesure dans le bloc (sondes, latence) : ' + ', '.join(mesure) + ' : ils partiront sur les autres PC')
@@ -665,6 +699,7 @@ def main():
     p.add_argument('--launch-banc', default='')
     p.add_argument('--precedente', required=True)
     p.add_argument('--zip', required=True)
+    p.add_argument('--vodka', default='')
     p.add_argument('--code', required=True)
     p.add_argument('--travail', required=True)
     p.add_argument('--licences', required=True)

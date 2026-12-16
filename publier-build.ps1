@@ -19,6 +19,9 @@
 #  4. publier-build.py ranger : la release, les notes en francais et le controle du paragraphe 7.
 #  5. Audits : tools\audit-depot.py (--publication --release-vodka --paragraphe7 --sources ; --actif sur le launcher et
 #     les notes) et controle-noms.py : au premier blocage, rien ne part.
+#  5 ter. (14 dec.) controle-chemins.py : aucun chemin de ce PC (Users\<compte>, <lecteur>:\HNH-code, et
+#     <lecteur>:\GTA6-PC hors des chemins voulus du launcher) dans un fichier de la release (programmes compris, membres
+#     de l'archive du code source), ni dans les notes, en ASCII comme en UTF-16 : bloquant, avec -Simuler aussi.
 #  6. (-GitHub) gh release create build-<version> --target main --draft ; chaque fichier, les manifestes en dernier ;
 #     tout relu sur GitHub ; gh release edit --draft=false --latest ; la derniere release relue (celle-ci) ; la
 #     publication rangee dans maj-hnh\publications-github. Relancee apres un arret, la meme commande reprend la meme
@@ -36,6 +39,10 @@
 #   -LaunchBanc <fichier>    notre launch-banc.ps1 (les reglages) ; par defaut VODKA\launch-banc.ps1 du build
 #   -Precedente <dossier>    la publication precedente ; par defaut la derniere de maj-hnh\publications-github
 #   -ReleaseVodka <zip>      vodka-win64.zip officiel ; par defaut <Travail>\vodka-officiel\<version de VODKA>\vodka-win64.zip
+#   -Vodka <x.y.z>           (16 dec. 2026) le build passe a une VODKA plus recente que celle de la precedente ; sa release
+#                            officielle (et son SHA256SUMS.txt) dans <Travail>\vodka-officiel\<x.y.z>\
+#   -Preparateur <exe>       avec -Vodka : la copie du launcher qui connait la liste de cette release ; elle prepare et signe,
+#                            et ne part pas (le launcher publie reste celui de la precedente)
 #   -Travail, -Code, -Licences, -Runtimes, -Racine, -Depot, -Rapports : voir param()
 #   -Gh, -GhConfig           ESSAIS SEULEMENT (essai-publier-build.ps1) : un faux gh et un dossier d'essai, avec -Depot essai/...
 #                            et -Racine, -Travail, -Rapports d'essai ; jamais le vrai gh avec un depot d'essai
@@ -47,6 +54,8 @@ param(
     [string]$LaunchBanc = '',
     [string]$Precedente = '',
     [string]$ReleaseVodka = '',
+    [ValidatePattern('^(|\d+\.\d+\.\d+)$')][string]$Vodka = '',
+    [string]$Preparateur = '',
     [string]$Travail = 'D:\HNH-publier-build',
     [string]$Code = 'C:\GTA6-PC\outil\code-vodka',
     [string]$Licences = 'C:\GTA6-PC\outil\gh\licences-runtimes',
@@ -61,6 +70,7 @@ $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
 $aide = Join-Path $ici 'publier-build.py'
 $controleNoms = Join-Path $ici 'controle-noms.py'
+$controleChemins = Join-Path $ici 'controle-chemins.py'
 $audit = 'C:\GTA6-PC\tools\audit-depot.py'
 $vraiGh = 'C:\GTA6-PC\outil\gh\bin\gh.exe'
 $vraiGhConfig = 'C:\GTA6-PC\outil\gh\config'
@@ -128,7 +138,7 @@ trap { Arreter ('erreur : ' + $_.Exception.Message) }
 
 if ($Simuler -and $GitHub) { Arreter '-Simuler et -GitHub ne vont pas ensemble : -Simuler essaie tout sur ce PC, -GitHub publie' }
 if (-not $Simuler -and -not $GitHub) { Arreter 'dire -Simuler (essai sur ce PC) ou -GitHub (la vraie publication)' }
-foreach ($pre in @($aide, $controleNoms, $audit)) { if (-not (Test-Path -LiteralPath $pre)) { Arreter "manque : $pre" } }
+foreach ($pre in @($aide, $controleNoms, $controleChemins, $audit)) { if (-not (Test-Path -LiteralPath $pre)) { Arreter "manque : $pre" } }
 if ($Depot -eq '') {
     $cf = 'C:\GTA6-PC\outil\gh\connexion-faite.txt'
     if (Test-Path -LiteralPath $cf) {
@@ -237,6 +247,8 @@ $urlV = @(@($mPrec.fichiers) | Where-Object { $_.PSObject.Properties['vodka_url'
 $vv = ''
 if ($urlV.Count -eq 1 -and $urlV[0] -match '/download/v(\d+\.\d+\.\d+)/') { $vv = $Matches[1] }
 if (-not $vv) { Arreter "la precedente $nomPrec ne prend pas VODKA a la release de son auteur : elle n'est pas d'un launcher 1.7.0 ou plus recent" }
+if (($Vodka -ne '') -ne ($Preparateur -ne '')) { Arreter '-Vodka et -Preparateur vont ensemble' }
+if ($Vodka -ne '') { $vv = $Vodka; $Preparateur = [IO.Path]::GetFullPath($Preparateur); if (-not (Test-Path -LiteralPath $Preparateur -PathType Leaf)) { Arreter "pas de -Preparateur : $Preparateur" } }
 if ($ReleaseVodka -eq '') { $ReleaseVodka = Join-Path $Travail ("vodka-officiel\$vv\vodka-win64.zip") }
 if (-not (Test-Path -LiteralPath $ReleaseVodka)) { Arreter "la release officielle de VODKA $vv manque : $ReleaseVodka" }
 
@@ -325,6 +337,7 @@ if (-not $reprise) {
     New-Item -ItemType Directory -Force $tr | Out-Null
     $a = @($aide, 'preparer', '--build', $Build, '--precedente', $Precedente, '--zip', $ReleaseVodka, '--code', $Code, '--travail', $tr, '--licences', $Licences)
     if ($LaunchBanc) { $a += @('--launch-banc', $LaunchBanc) }
+    if ($Vodka -ne '') { $a += @('--vodka', $Vodka) }
     if ($Runtimes -and (Test-Path -LiteralPath $Runtimes)) { $a += @('--runtimes', $Runtimes) }
     $c = Lancer-Python $a
     if ($c -ne 0) { Arreter "2. le paquet du build n'est pas pret (publier-build.py preparer, code $c) : rien ne part" }
@@ -347,7 +360,7 @@ if (-not $reprise) {
     if (Test-Path -LiteralPath (Join-Path $jeuDossier 'MicrosoftGame.Config')) { $a += @('--jeu', $jeuDossier) }
     $env:HNH_LAUNCHER_SANS_FENETRE = '1'
     $t0 = Get-Date
-    $p = Start-Process -FilePath $lanceur -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -WorkingDirectory $dossier -WindowStyle Hidden -PassThru
+    $p = Start-Process -FilePath $(if ($Preparateur -ne '') { $Preparateur } else { $lanceur }) -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -WorkingDirectory $dossier -WindowStyle Hidden -PassThru
     $null = $p.Handle
     try { $p.PriorityClass = 'Idle'; $p.ProcessorAffinity = [IntPtr][long]4294901760 } catch { }
     if (-not $p.WaitForExit(1800 * 1000)) { Stop-Process -Id $p.Id -Force; Arreter '3. la preparation de la publication ne finit pas (30 min) : arretee' }
@@ -414,6 +427,16 @@ foreach ($x in @('hnh-publication-vodka.sig', 'hnh-publication-vodka.json', 'hnh
 $total = ($attendus | Measure-Object -Property Taille -Sum).Sum
 Noter ("5 bis. la release $tag porterait " + $attendus.Count + " fichiers, $total octets :")
 foreach ($x in $attendus) { Noter ('   ' + $x.Nom + ' : ' + $x.Taille + ' octets : ' + $x.Quoi) }
+
+# 5 ter. (14 dec.) Aucun chemin de ce PC dans ce qui part : chacun de ces fichiers (vodka.exe et le launcher compris, les
+# membres de l'archive du code source) et les notes. Le launcher garde ses chemins voulus (GTA6-PC).
+$argsChemins = @($controleChemins)
+foreach ($x in $attendus) { $argsChemins += @($(if ($x.Nom -eq 'HNH.Launcher.exe') { '--launcher' } else { '--fichier' }), $x.Fichier) }
+$argsChemins += @('--fichier', $notes)
+$c = Lancer-Python $argsChemins
+$vC = [string](@($script:Sortie | Where-Object { $_ -like 'VERDICT*' }) | Select-Object -Last 1)
+Noter "5 ter. chemins de ce PC dans ce qui part (controle-chemins.py) : code $c ; $vC"
+if ($c -ne 0) { Arreter "5 ter. un chemin de ce PC est dans ce qui part, ou le controle n'a pas tout lu (ci-dessus) : rien ne part" }
 
 if ($Simuler) {
     Noter ("6. GitHub ($(if ($Depot) { $Depot } else { 'depot inconnu' })) avec -GitHub seulement : lecture de la derniere release (elle doit etre $nomPrec, manifeste $($shaManPrec.Substring(0, 16))...) ; " +

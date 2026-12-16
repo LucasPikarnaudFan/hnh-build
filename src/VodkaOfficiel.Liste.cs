@@ -1,28 +1,28 @@
-// Ecrit par vodka-officiel.py (ne pas modifier a la main). Source, lue seulement : la release officielle de VODKA 0.7.1
-// (skuza, GPL-3.0-or-later) vodka-win64.zip, 18398054 octets, SHA-256 6a71a72e4ff896dda4811592e2cf4f1107b3929305f9e206e0d177a18bf158ff (celui de son SHA256SUMS.txt),
-// 179 fichiers.
+// Ecrit par vodka-officiel.py (ne pas modifier a la main). Source, lue seulement : la release officielle de VODKA 0.7.6
+// (skuza, GPL-3.0-or-later) vodka-win64.zip, 20368307 octets, SHA-256 7424562edf1573cb1d5254295c37c36cba9babbf3b1a753a00c5515a9a706b72 (celui de son SHA256SUMS.txt),
+// 195 fichiers.
 namespace Hnh
 {
     static partial class VodkaOfficiel
     {
         public const string Release = "vodka-win64.zip";
-        public const string Version = "0.7.1";
-        public const string Url = "https://github.com/skuza-oss/vodka/releases/download/v0.7.1/vodka-win64.zip";
-        public const long TailleRelease = 18398054;
-        public const string Sha256Release = "6a71a72e4ff896dda4811592e2cf4f1107b3929305f9e206e0d177a18bf158ff";
+        public const string Version = "0.7.6";
+        public const string Url = "https://github.com/skuza-oss/vodka/releases/download/v0.7.6/vodka-win64.zip";
+        public const long TailleRelease = 20368307;
+        public const string Sha256Release = "7424562edf1573cb1d5254295c37c36cba9babbf3b1a753a00c5515a9a706b72";
         public static readonly FichierVodka[] Fichiers =
         {
-            new FichierVodka("CHANGELOG.md", 113751, "19e6ca3a7ba8867120dd67741f7de794b8ed0d50eb59ccb9ea910d79049cd654"),
+            new FichierVodka("CHANGELOG.md", 149766, "e7b6467007ed70ef91163916a1c929b16664b17e3e2aa8d46ea290db97a164dc"),
             new FichierVodka("LICENSE", 35149, "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
-            new FichierVodka("README.md", 31743, "aa98fb7469b04ebba082df8503d849a57fa5e3cbb8a833a0358f06f96597dd41"),
+            new FichierVodka("README.md", 34565, "b9f0c94903677f1d0e076918ecd95882cf4b88fdb6147b1f6f832d0afd59bb7b"),
             new FichierVodka("licenses/D3D12MA-LICENSE.txt", 1099, "5478a2f36b736e13dd3250b9c71a4ab521bc327fb9d112a92c647bf3e69ddb68"),
             new FichierVodka("licenses/D3D12MA-NOTICES.txt", 2787, "7af18e6093af41d516228ffd65e782859bf2918931d8c3670c7ba8b74afa8288"),
             new FichierVodka("licenses/VI-Ultrawide-CREDITS.txt", 279, "f4757a0a0e0e57db4722666c0b8a94e4b19dd229d6b58796203e52981ccf078a"),
-            new FichierVodka("linux/README.md", 12388, "816ec978645435453496d6bae9a91a8c1eb9351ecdb77cefb3dcf737bfdd1e94"),
-            new FichierVodka("linux/common.sh", 8341, "aa9bd071c6614ba33323b01b98e9730bdda8ac9f6fbac3fcbe1f12af1ddfa9f3"),
-            new FichierVodka("linux/run.sh", 4873, "d1d63364fa781007535c973aa6ef83f4f1222b4c1e44d6c0f20bffa8f42e295a"),
-            new FichierVodka("linux/setup.sh", 2505, "7e7de81679cddd5e6bf20a39d5e2249af5d557e2c460c354cf0511dd91439540"),
-            new FichierVodka("scripts/get-runtimes.ps1", 15646, "e66ce7a7b1cb8355d909d739f9b1f049ca7a0e3a6c9eafd31247703c2af6647b"),
+            new FichierVodka("linux/README.md", 15317, "de76fb51ccc4c18c3b56a0e033857a69d319d7dd8e9f33080383d6c79bda935e"),
+            new FichierVodka("linux/common.sh", 9431, "eba8b11a6f623540325abd683b6bd870b2cf4028e00c600ed5b0b49a453dfa7a"),
+            new FichierVodka("linux/run.sh", 6964, "6332d4381f186ba72ee36307d2f820c9c2b08c0c8cfb078a89d61b08bdb9ba2a"),
+            new FichierVodka("linux/setup.sh", 2694, "222188ff6b5718d5c8c45e0ca9a903d4199fcbd3b1cb64a28e55de051d895f08"),
+            new FichierVodka("scripts/get-runtimes.ps1", 16059, "ba11ad8e0df025809f53a8430f3a46ba0d16d83bb72892432857b888b22389d2"),
             new FichierVodka("shader-replace/002e93a6cc2aa355.compute.dxil", 57572, "29a9b3b7e9771f6f13161212b82cc83ec6afad7132f9e17a9f675b0e4d6799e3"),
             new FichierVodka("shader-replace/002e93a6cc2aa355.compute.interface", 787, "6966a9bf74af8a97bd952c3130005f3454dd7bbd10531dcb146c7825ef1fa9b4"),
             new FichierVodka("shader-replace/002e93a6cc2aa355.compute.views", 480, "0694d3cf4d668885086090694e2df4e54acd1b50ec8faba2c91b3738da7bc890"),
@@ -58,12 +58,20 @@ namespace Hnh
             new FichierVodka("shader-replace/22f3f0f74693bff9.compute.dxil", 206220, "1932d4a3e215764cdea167b6aace90d490259f2ac6ad24c52234749e97fd663a"),
             new FichierVodka("shader-replace/22f3f0f74693bff9.compute.views", 139, "257b11f2c30b0edeee9606422e3d0c02f6c10469db7b9e707dd3c5d12ebc7090"),
             new FichierVodka("shader-replace/2561af9577c47289.compute.dxil", 135044, "e23b8ceb1be7337e717ebf50f3f2eb07f9244efb3b44743f1d5f82c56124b25d"),
-            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.dxil", 18296, "0950fdaf68617d025dce8febb4541fa497a45734b2e2919add9a8cb63c1a3c1b"),
+            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.cbvs", 98, "3ab6ba2d15c3b19de301ab737c06395931cfcd616b697560b2a1f87d7156713c"),
+            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.dxil", 17252, "41ca24a4450a9e602bbeabce12f5b5dd28d81c319059088c034a645949d6b098"),
+            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.srvs", 165, "f9fa7c5a957679e82bbc71c58876bb8aa4f77ad3f1ff15df305e053498db89aa"),
+            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.tsrvs", 418, "e8a9e9e7c187d46b2fd4f1fe833448801e9fb10c3f51ab1284d0fe11795fd96a"),
+            new FichierVodka("shader-replace/2dc364df5d3278b8.compute.tuavs", 175, "b6278e47bf62a41455afea4ff537355986365a4b1d62f0801f4f44d2ce79db51"),
             new FichierVodka("shader-replace/306e8053bb5c7b83.compute.dxil", 30772, "0c82b7069ea017570aafcdb133781da43967e9e67d902d64a79b47d63249bd6f"),
             new FichierVodka("shader-replace/306e8053bb5c7b83.compute.views", 106, "559c0dc4c830eb3d4d08bcc072edd826633972a4d6e44e99d4c0436d274b221f"),
             new FichierVodka("shader-replace/32ed072b9f845048.compute.dxil", 3900, "a0b703a22cffc14320370c9734d17ebc6bd09a63d04b7aab3e5c9a555c6b1da5"),
             new FichierVodka("shader-replace/32ed072b9f845048.compute.views", 91, "fd77e535ebd0d5b9ff4979196d2648489921e3d2dfe803ebb327f0327de49d71"),
-            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.dxil", 15256, "c9b8a4587c45e341e9c50fce9b7f8622f8fa3d421b9f19b278c8572d0075adfa"),
+            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.cbvs", 108, "263fe8a1076c8d02e4884568126f944bfd40fb252230d5fa1d3b25fc730a74e5"),
+            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.dxil", 14836, "8b5727a4db0e9b16fe21ac8071394ebedeb535be5e9c587fd88509c0c946bfd8"),
+            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.srvs", 149, "588c9d502849876853d5342914ab70ed92d6b79eadc9757433ea4cc6d158b8e6"),
+            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.tsrvs", 357, "a4bf2c4862347108f0b6d3149dfb6c23be10d8b5634a5b20383949e820c53307"),
+            new FichierVodka("shader-replace/34fb51b8a0312e82.compute.tuavs", 241, "791a1e13ffb5dc1779fd1480c9444c4b10ea13feec9fbbf81265b21c74c3cdcc"),
             new FichierVodka("shader-replace/3592426e3e9142d8.compute.dxil", 49188, "f6d72e98040e0fa45ea754fc439b18a67acb16de01cd9a1f2ac68b0bc1dcadc5"),
             new FichierVodka("shader-replace/3592426e3e9142d8.compute.views", 106, "a68d650b56dc0c9e07602d5956bf2a01d938e40254231dc3771727634b3d08e0"),
             new FichierVodka("shader-replace/36f04a4ed0ad1d9b.compute.dxil", 19936, "c736ba9c4a07a444f31d66ee1eef915db85974f967c52d8f26464551b8a6c1ca"),
@@ -108,7 +116,11 @@ namespace Hnh
             new FichierVodka("shader-replace/8e5d070d8d4793ea.compute.dxil", 73584, "9ef1160a9353bcc4bd8361133ae15e136371944ea23b13082bc5b5077b540c1c"),
             new FichierVodka("shader-replace/8e5d070d8d4793ea.compute.views", 779, "a81f22f176a967040b0cf3218035a6033b7d8bd52f5312cb840a65e0a6623426"),
             new FichierVodka("shader-replace/926c46bab3b86bd6.compute.dxil", 62028, "d867a1c8bc04ab99a2eeafd1fd5eeb189460da7b20a8ab70b676d085edd412fa"),
-            new FichierVodka("shader-replace/940c2635dc1312f4.compute.dxil", 20696, "c69c882bd153dfada6482f4b996d18926021a4b8096e166e1bbef52e9a425b0c"),
+            new FichierVodka("shader-replace/940c2635dc1312f4.compute.cbvs", 98, "07aa70956a08631f1ce8e2aa4c8352ee5bfb309f9b818f29bbf1ac5cd010a481"),
+            new FichierVodka("shader-replace/940c2635dc1312f4.compute.dxil", 19792, "6fa8c43a0c3368fd4189d8e6414b7e21e73775457285fb5d037b714acaa9cef1"),
+            new FichierVodka("shader-replace/940c2635dc1312f4.compute.srvs", 165, "4c37b06ab9fbcfd276dd1d231f4faf84997cb55a5f8384b83c6672dc1a092335"),
+            new FichierVodka("shader-replace/940c2635dc1312f4.compute.tsrvs", 506, "67fa050f4c5b80605847cb8bf75989ae891544a183954f973f3f8874d55bd1b6"),
+            new FichierVodka("shader-replace/940c2635dc1312f4.compute.tuavs", 175, "feac2e1a39a8ffdb4d10c533a45143e5dd6925b659978bb669379ed3e47e564a"),
             new FichierVodka("shader-replace/96ccb14ef981fd85.compute.dxil", 92496, "d7c036663398cc2d890d7d87cb618006ae2762d3f50148b7dd0c4cc923721ba0"),
             new FichierVodka("shader-replace/96ccb14ef981fd85.compute.interface", 787, "25677f5d15a51a38a087ef2beb41d4466366f3b941ed3aa2156753c18452d154"),
             new FichierVodka("shader-replace/96ccb14ef981fd85.compute.views", 480, "c169b8c3c33f97d77cbe8df831bf2571ffb8859ad72f345a0f603f37ed197c7d"),
@@ -175,7 +187,11 @@ namespace Hnh
             new FichierVodka("shader-replace/e9c39e7efe3c508d.compute.views", 113, "0dc50cd9ebd53cbf1627df3f7c4b3ae62f90e3dda065b1fcf6a8b41129787bd3"),
             new FichierVodka("shader-replace/eae3498e6553afa8.compute.dxil", 3716, "28e2d8de7f754012c678d2fb01d4f98197f3b2a2f2e17742bb7fdf10d6e709ca"),
             new FichierVodka("shader-replace/ecbdc68c0c21db6f.compute.dxil", 8220, "9a06085f1f4e6d55e6c842eb594b0e81b4fed132f7b750e991399568f7235f94"),
-            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.dxil", 24324, "6551bc0526c8edd503e5f71a92dbb5bd49fca7dbd0237f37bcbccd2d6542fbe8"),
+            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.cbvs", 118, "ea97f235f62c45c0e6a9ff8f7d77b4ecafce891c9738b44e35cc0bd3ae95a008"),
+            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.dxil", 23376, "ac3b69f98fd61cd8a626a9383f3727a16c81df44411bde22bb6ead2b270026a6"),
+            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.srvs", 152, "96e9a094a8b6502b3fb389b4111a873eb9cac8d2c67b4ee31ba6169aa9ad7d03"),
+            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.tsrvs", 457, "25c26b541adf19c3eb0d890fea6ea1468dcd9dcfd05ae94db208d44670c3ab00"),
+            new FichierVodka("shader-replace/f0c91b4d2578f5bf.compute.tuavs", 181, "f17cb8e57c176cce1bea2ec88f95bd281ed8ef18a5480f1c4db6fb2c86e98b3d"),
             new FichierVodka("shader-replace/f22a76fcb967ee59.compute.dxil", 25916, "38b6eb31bd119d232c5a5d9784ce0356c1688d5fa49c76e2196a9aec76e05a56"),
             new FichierVodka("shader-replace/f22a76fcb967ee59.compute.views", 105, "b7684cbc57897c4dffa4fa9a78878ab217da8b1f41a36294adc7383915543d7b"),
             new FichierVodka("shader-replace/f607780aa8e502d0.compute.dxil", 6920, "c855f6afe093ed3f5d86126af72669027e672f0624c27cfcc92e3ba13f0b7f83"),
@@ -189,8 +205,8 @@ namespace Hnh
             new FichierVodka("shader-replace/ffd9788ba9fec033.compute.dxil", 327640, "709660f7e5ae36dd14028c3a200ecf4ff57af608eb63eebdfa9775f5e19b1fe3"),
             new FichierVodka("shader-replace/ffd9788ba9fec033.compute.views", 139, "b062bcbae0784633e844c091168ccc1a0abd39a49ced1e243ce3b8761eae179e"),
             new FichierVodka("shader-replace/nvidia-od/191ecaed66eea3b1.compute.dxil", 113784, "6cc5bd57d9a5496af2ba30ad24c15c677db0eb38d503fb1c52f082831f5d9f0c"),
-            new FichierVodka("vodka-launcher.exe", 15437824, "2b4814bb983a8ec8d0aa09d12f7cc47e188bde880bf43146b4a17128ee8cb541"),
-            new FichierVodka("vodka.exe", 28335616, "beeed5c182ceb16b501bd7661a7fd0d35a83ab5bc13f46f888ce18e9dfb32d6f"),
+            new FichierVodka("vodka-launcher.exe", 18566144, "19adde8ee17e6ad05525bdf33beb0d926fad98008f8bd852d8f597c547d28b10"),
+            new FichierVodka("vodka.exe", 30581760, "a9e9de63b5ba54604b1fad86adb5f776dac4ced64834ac7d458f73f0ede126be"),
         };
     }
 }

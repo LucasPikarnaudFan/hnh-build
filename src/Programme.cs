@@ -63,8 +63,8 @@ namespace Hnh
         static int Main(string[] args)
         {
             var a = new Arguments(args);
-            bool essai = a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github") || a.A("apercus");
-            bool sansFenetre = essai || a.A("sans-fenetre") || a.A("preparer-source") || a.A("diagnostic") || a.A("rapport") || a.A("pont") || a.A("preparer-setup") || a.A("installer-jeu")
+            bool essai = a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github") || a.A("essai-coop") || a.A("apercus");
+            bool sansFenetre = essai || a.A("sans-fenetre") || a.A("preparer-source") || a.A("diagnostic") || a.A("rapport") || a.A("pont") || a.A("preparer-setup") || a.A("preparer-coop") || a.A("installer-jeu")
                 || Environment.GetEnvironmentVariable("HNH_LAUNCHER_SANS_FENETRE") == "1";
             travailSansFenetre = sansFenetre;
             try
@@ -74,9 +74,9 @@ namespace Hnh
                 if (sansFenetre) Natif.SansBoitesDErreur();
                 AppDomain.CurrentDomain.UnhandledException += NonTraitee;
 
-                if (a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github"))
+                if (a.A("essai") || a.A("essai-copie") || a.A("essai-depot") || a.A("essai-installation") || a.A("essai-vodka") || a.A("essai-moteur-github") || a.A("essai-coop"))
                 {
-                    string d = Chemins.Propre(a.Valeur(a.A("essai") ? "essai" : a.A("essai-copie") ? "essai-copie" : a.A("essai-depot") ? "essai-depot" : a.A("essai-vodka") ? "essai-vodka" : a.A("essai-moteur-github") ? "essai-moteur-github" : "essai-installation"));
+                    string d = Chemins.Propre(a.Valeur(a.A("essai-coop") ? "essai-coop" : a.A("essai") ? "essai" : a.A("essai-copie") ? "essai-copie" : a.A("essai-depot") ? "essai-depot" : a.A("essai-vodka") ? "essai-vodka" : a.A("essai-moteur-github") ? "essai-moteur-github" : "essai-installation"));
                     if (d.IndexOf("hnh-launcher-essai", StringComparison.OrdinalIgnoreCase) < 0) return 90;   // jamais ailleurs que dans un dossier d'essai
                     Directory.CreateDirectory(d);
                     // Tout ce que l'essai écrit reste dans son dossier.
@@ -93,6 +93,7 @@ namespace Hnh
                     if (a.A("essai-depot")) return EssaisDepot.Lancer(d, a);
                     if (a.A("essai-installation")) return EssaisInstallation.Lancer(d, a);
                     if (a.A("essai-vodka")) return EssaisVodka.Lancer(d, a);
+                    if (a.A("essai-coop")) return EssaisCoop.Lancer(d, a);
                     if (a.A("essai-moteur-github")) return EssaiMoteurGitHub.Lancer(d, a);
                     return a.A("essai") ? Essais.Lancer(d, a) : Essais.CopieTuee(d, a);
                 }
@@ -126,6 +127,18 @@ namespace Hnh
                     catch (Exception x) when (x is InvalidOperationException || x is System.Security.Cryptography.CryptographicException) { EcrireResultat(a, "ECHEC : " + x.Message); return 1; }
                     EcrireResultat(a, (bs.Reussi ? "REUSSI : " : "ECHEC : ") + bs.Message + "\r\n" + string.Join("\r\n", bs.Laisses.Select(x => "laissé sur ce PC : " + x)) + "\r\n" + string.Join("\r\n", bs.Refus.Select(x => "refusé : " + x)));
                     return bs.Reussi ? 0 : 1;
+                }
+                // (1.8.0) Le pack du coop pour une release : la liste signée par la clé « HNH-Publication » de Windows (jamais créée
+                // ici), COOP-SOURCES.txt et les archives d'origine. Rien ne part d'ici : le chef de projet publie.
+                if (a.A("preparer-coop"))
+                {
+                    Journal.Initialiser(Path.Combine(Chemins.DonneesAppli, "journal"));
+                    if (!a.A("cle-windows")) { EcrireResultat(a, "ECHEC : --cle-windows manque (la liste du coop est toujours signée)"); return 2; }
+                    Coop.BilanPublicationCoop bc;
+                    try { bc = Coop.PreparerPublication(a.Valeur("preparer-coop"), a.Valeur("archives"), a.A("avec-larpcity"), Setup.SignerAvecCleWindows(), Signatures.ClesDeConfiance(), CancellationToken.None); }
+                    catch (Exception x) when (x is InvalidOperationException || x is System.Security.Cryptography.CryptographicException) { EcrireResultat(a, "ECHEC : " + x.Message); return 1; }
+                    EcrireResultat(a, (bc.Reussi ? "REUSSI : " : "ECHEC : ") + bc.Message + "\r\n" + string.Join("\r\n", bc.Lignes));
+                    return bc.Reussi ? 0 : 1;
                 }
                 // L'installation en un clic, sans fenêtre (pour le testeur) : le même chemin que le bouton « Installer le jeu ».
                 if (a.A("installer-jeu"))

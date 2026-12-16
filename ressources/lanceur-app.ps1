@@ -108,6 +108,13 @@ try {
     Stop-Pont 3
 }
 
+# (1.7.2, incident du 14 dec. 2026) Pendant les essais du launcher (HNH_ESSAIS_EXE_INTERDITS=1, pose par essais.ps1),
+# l'outil n'est jamais lance : la question "victory.exe hardware" reste sans reponse, comme avec un outil qui ne
+# repond pas (Get-Materiel rend alors $null et n'ecrit rien). Hors des essais, rien ne change.
+if ($env:HNH_ESSAIS_EXE_INTERDITS -eq '1') {
+    function Read-Materiel { $script:MaterielErreur = $null; return $null }
+}
+
 # ---------- Ce que lanceur.ps1 ne donne pas tel quel ----------
 
 # Get-Resume relit tout le journal de la partie a chaque appel (plusieurs secondes), et

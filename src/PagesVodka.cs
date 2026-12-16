@@ -40,10 +40,14 @@ namespace Hnh
             }
             if (ev.Secours)
                 choix.Add(new[] { Vodka.Secours, Builds.Avant.Nom, Builds.Avant.Ligne.TrimEnd('.') + " (" + (ev.VersionSecours.Length > 0 ? ev.VersionSecours + ", " : "") + "outil\\victory.exe)." });
+            // (1.8.0) Un choix de plus quand il est sur ce PC : le coop à 4 joueurs sur le même écran (Coop.cs).
+            EtatCoop ec = Coop.Etat(E.Racine);
+            bool coop = ec.Present && E.Reglages.BaseCoop;
+            if (ec.Present) choix.Add(new[] { Coop.Cle, Coop.Nom, ec.Pret ? "Tous sur ce PC, une manette par joueur. Mod de vyksav sur LarpCity 1.2.4." : "incomplet : il manque " + string.Join(", ", ec.Manques) });
             var carte = Ui.Carte(Ui.Section("Version du jeu"));
             var c = (StackPanel)carte.Child;
             if (ev.Repli.Length > 0) c.Children.Add(Ui.Puce("Alerte", ev.Repli));
-            c.Children.Add(Choix("Le jeu se lance avec", "basejeu", ev.Base, Math.Max(1, Math.Min(3, choix.Count)), actif, v => ChoisirBase(v), choix.ToArray()));
+            c.Children.Add(Choix("Le jeu se lance avec", "basejeu", coop ? Coop.Cle : ev.Base, Math.Max(1, Math.Min(3, choix.Count)), actif, v => ChoisirBase(v), choix.ToArray()));
             c.Children.Add(Ui.Note(NoteBase(ev)));
             // (1.6.1) « VODKA » pas encore sur ce PC : un clic le télécharge depuis GitHub, à côté de HNH build ; une fois là, le
             // même bouton le met à jour. Jamais sur le PC du banc (MajParGitHubIci).
@@ -54,6 +58,8 @@ namespace Hnh
                     : "« VODKA » n'est pas encore sur ce PC : un clic le télécharge depuis GitHub, à côté de HNH build. Le jeu, les sauvegardes et les réglages des autres builds ne sont pas touchés."));
                 c.Children.Add(Ui.RangeeCentree(Ui.Bouton(la ? "Mettre à jour « VODKA »" : "Télécharger « VODKA »", () => Agir(() => TelechargerAutreBuild(Builds.Vodka)), null, actif && !buildEnCours)));
             }
+            // (1.8.0) Le coop : installé à la demande seulement, jamais tout seul (PagesCoop.cs).
+            if (E.InstallationPresente) AjouterCoopDansBase(c, ec, actif);
             return carte;
         }
 
@@ -76,6 +82,17 @@ namespace Hnh
 
         Task ChoisirBase(string cle)
         {
+            // (1.8.0) Le coop se note à part (base_coop) : la version VODKA choisie reste notée, elle revient en quittant le coop.
+            if (cle == Coop.Cle)
+            {
+                E.Reglages.BaseCoop = true;
+                E.Reglages.Enregistrer();
+                Journal.Info("Base du jeu choisie : " + cle);
+                Dire("Le jeu se lancera avec « " + Coop.Nom + " ». " + Coop.Phrase, "Bon");
+                Rafraichir();
+                return Task.FromResult(0);
+            }
+            E.Reglages.BaseCoop = false;
             E.Reglages.BaseJeu = cle;
             E.Reglages.Enregistrer();
             Vodka.Choisir(E.Vodka, cle);
@@ -89,6 +106,7 @@ namespace Hnh
 
         FrameworkElement PageAccueilVodka()
         {
+            if (ModeCoop) return PageCoop("Accueil");
             PaquetVodka p = PaquetActif;
             var page = Ui.Pile(Ui.Titre("Accueil", E.Charge ? null : Ui.Pastille("Tour d'horizon en cours : fichiers, source, matériel…")));
             var ini = new IniVodka(PaquetCommun.Reglages);
@@ -138,6 +156,7 @@ namespace Hnh
 
         FrameworkElement PageLancementVodka()
         {
+            if (ModeCoop) return PageCoop("Lancement");
             PaquetVodka p = PaquetActif, pc = PaquetCommun;
             var page = Ui.Pile(Ui.Titre("Lancement"));
             bool tourne = LancementVodka.VodkaTourne();
@@ -347,14 +366,19 @@ namespace Hnh
             return E.Vodka.Config;
         }
 
-        // Au lancement : la config lue au démarrage, sinon maintenant (la carte par DXGI et la RAM seulement).
-        ConfigPc ConfigPourLancer()
+        // Au lancement : la config lue au démarrage, sinon maintenant (la carte par DXGI et la RAM seulement). (1.7.2, revue
+        // 1.7.1 r5) Le matériel se lit hors du fil de l'écran (Diagnostiquer.Materiel peut attendre WMI) : la fenêtre ne gèle pas.
+        async Task<ConfigPc> ConfigPourLancer()
         {
             if (E.Vodka == null) return null;
             if (E.Vodka.Config == null)
             {
-                try { E.Vodka.Config = ConfigPc.De(E.Diag ?? Diagnostiquer.Materiel()); }
+                Diagnostic diag = E.Diag;
+                ConfigPc lue = null;
+                try { lue = await ConfigPc.LireHorsEcran(diag); }
                 catch (Exception x) { Journal.Erreur("Config de ce PC non lue", x); }
+                if (E.Vodka == null) return null;
+                if (E.Vodka.Config == null) E.Vodka.Config = lue;
             }
             E.Vodka.PrereglagesCoupes = !E.Reglages.ConfigAuto;
             return E.Vodka.Config;
@@ -390,14 +414,16 @@ namespace Hnh
             List<string> noms = cfg.NomsPrereglages();
             if (coupes)
                 c.Children.Add(Ui.Puce("Alerte", "Réglages d'origine : HNH build se lance sans les préréglages de ce PC" + (cfg.Image != null ? ", et le launcher ne pose plus l'image de la config" : "") + "."));
-            else if (noms.Count > 0)
+            else if (noms.Count > 0 || cfg.Connue)
             {
+                // (1.7.2, chantier C6) Le préréglage du niveau d'abord : HNH build y règle lui-même ce qui dépend de ce PC.
                 var quoi = new List<string>();
+                if (cfg.Connue) quoi.Add("« " + cfg.NomNiveau + " » : " + (cfg.Niveau == ConfigPc.Grosse ? "le nom de la config la plus forte, la base de HNH build" : "le nom de la config, pour que HNH build règle lui-même ce qui dépend de ce PC (ses fils de rendu, par exemple)"));
                 if (cfg.Carte12Go) quoi.Add("« carte 12 Go » : plus de place libre dans la mémoire de la carte, comme VODKA le fait lui-même sur les plus petites cartes");
                 if (cfg.Pc16Go) quoi.Add("« PC 16 Go » : un peu plus de RAM libre pendant la partie");
                 c.Children.Add(Ui.Puce("Bon", "Préréglages passés à HNH build : " + string.Join(" ; ", quoi) + "."));
             }
-            else c.Children.Add(Ui.Puce("Doux", cfg.Connue ? "Aucun préréglage : ce PC n'en a pas besoin." : "Aucun préréglage : la config de ce PC n'est pas connue."));
+            else c.Children.Add(Ui.Puce("Doux", cfg.Niveau == ConfigPc.SousBasse ? "Aucun préréglage : ce PC est sous la BASSE, son image se choisit à la main." : "Aucun préréglage : la config de ce PC n'est pas connue."));
             if (cfg.Image != null && !coupes)
                 c.Children.Add(Ui.Note("L'image de la config (" + cfg.Image.Nom + ") est posée une seule fois par le launcher ; ensuite, l'image reste ton choix, à chaque partie. « VODKA » se lance toujours tel que son auteur le publie, sans préréglage."));
             if (coupes)
@@ -415,9 +441,9 @@ namespace Hnh
             if (cfg == null || E.Vodka.PcDuBanc) return null;
             List<string> pre = E.Vodka.Prereglages(p);
             string t = "Config de ce PC : " + cfg.NomNiveau + (cfg.Image != null ? " (" + cfg.Image.Nom + ")" : "");
-            if (pre.Count > 0) t += " ; préréglages passés au jeu : " + string.Join(" et ", cfg.NomsPrereglages());
+            if (pre.Count > 0) t += " ; préréglages passés au jeu : " + string.Join(" et ", cfg.NomsPasses());
             else if (!E.Reglages.ConfigAuto) t += " ; réglages d'origine, sans préréglage";
-            else if (Vodka.BuildDe(p) == Builds.Vodka && cfg.Variables.Count > 0) t += " ; « VODKA » se lance sans préréglage, tel que son auteur le publie";
+            else if (Vodka.BuildDe(p) == Builds.Vodka && cfg.NomsPasses().Count > 0) t += " ; « VODKA » se lance sans préréglage, tel que son auteur le publie";
             return Ui.Puce("Doux", t + ". Le détail est dans « Réglages du jeu ».");
         }
 
@@ -427,7 +453,8 @@ namespace Hnh
             if (cfg == null) return "Config de ce PC : pas encore lue (ConfigPc : DXGI et GlobalMemoryStatusEx).";
             string t = "Config de ce PC (ConfigPc ; configs.md paragraphe 4, K4.md paragraphes 2 et 3) : " + cfg.Niveau + ", image " + (cfg.CleImage.Length > 0 ? cfg.CleImage : "aucune") + ", mode_ram " + cfg.ModeRam
                 + " ; carte « " + cfg.Carte + " », " + cfg.MemoireCarte.ToString(CultureInfo.InvariantCulture) + " octets (" + (cfg.OrigineMemoire.Length > 0 ? cfg.OrigineMemoire : "inconnue") + "), indice " + (cfg.Indice.HasValue ? cfg.Indice.Value.ToString(CultureInfo.InvariantCulture) : "inconnu")
-                + " ; RAM " + cfg.Ram.ToString(CultureInfo.InvariantCulture) + " octets (ullTotalPhys) ; variables : " + (cfg.Variables.Count > 0 ? string.Join(", ", cfg.Variables) : "aucune");
+                + " ; RAM " + cfg.Ram.ToString(CultureInfo.InvariantCulture) + " octets (ullTotalPhys) ; préréglage de HNH build : " + (cfg.VariablePrereglage.Length > 0 ? cfg.VariablePrereglage : "aucun (ni GROSSE, ni MOYENNE, ni BASSE)")
+                + " ; variables de K4 : " + (cfg.Variables.Count > 0 ? string.Join(", ", cfg.Variables) : "aucune");
             if (E.Vodka.PcDuBanc) return t + " ; PC du banc : rien n'est appliqué ni écrit (pas de " + InstallUnClic.ProfilPc.NomFichier + ")";
             return t + " ; passées à HNH build : " + (E.Reglages.ConfigAuto ? "oui" : "non (réglages d'origine)") + " ; image de la config posée : " + (E.Reglages.ConfigImagePosee.Length > 0 ? E.Reglages.ConfigImagePosee : "pas encore");
         }
@@ -468,15 +495,16 @@ namespace Hnh
         }
 
         // « Remettre les réglages conseillés » : les préréglages de nouveau, et l'image de la config posée maintenant.
-        Task RemettreReglagesConseilles()
+        async Task RemettreReglagesConseilles()
         {
-            if (E.Vodka == null || E.Vodka.PcDuBanc) return Task.FromResult(0);
-            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : ces réglages se changent jeu fermé.", "Alerte"); return Task.FromResult(0); }
-            ConfigPc cfg = ConfigPourLancer();
+            if (E.Vodka == null || E.Vodka.PcDuBanc) return;
+            if (LancementVodka.VodkaTourne()) { Dire("Le jeu tourne : ces réglages se changent jeu fermé.", "Alerte"); return; }
+            ConfigPc cfg = await ConfigPourLancer();
+            if (E.Vodka == null) return;
             E.Reglages.ConfigAuto = true;
             E.Vodka.PrereglagesCoupes = false;
             var dit = new List<string>();
-            if (cfg != null && cfg.NomsPrereglages().Count > 0) dit.Add("préréglages " + string.Join(" et ", cfg.NomsPrereglages()) + " passés à HNH build");
+            if (cfg != null && cfg.NomsPasses().Count > 0) dit.Add("préréglages " + string.Join(" et ", cfg.NomsPasses()) + " passés à HNH build");
             try
             {
                 PaquetVodka pc = PaquetCommun;
@@ -493,7 +521,6 @@ namespace Hnh
             Journal.Info("Config de ce PC : réglages conseillés (" + string.Join(" ; ", dit) + ").");
             Dire("Réglages conseillés pour ce PC" + (cfg != null ? " (" + cfg.NomNiveau + ")" : "") + " : " + (dit.Count > 0 ? string.Join(" ; ", dit) : "rien à changer") + ".", "Bon");
             Rafraichir();
-            return Task.FromResult(0);
         }
 
         FrameworkElement CarteFluiditeVodka(PaquetVodka p, bool actif, bool tourne)
@@ -739,6 +766,8 @@ namespace Hnh
         // (LancementVodka.Partie). La partie, l'image et les touches sont celles du paquet commun (D1).
         async Task ContinuerPartie()
         {
+            // (1.8.0) Le coop choisi : « jouer » (raccourci compris) lance le coop.
+            if (ModeCoop) { await JouerCoop(); return; }
             PaquetVodka p = PaquetActif, c = PaquetCommun;
             if (p == null || c == null) return;
             // (1.6.2, correctif) Avant de lancer : game-dir.txt qui manque est écrit si le jeu est là, puis les paquets sont relus.
@@ -769,7 +798,7 @@ namespace Hnh
             string imagePosee = null;
             if (!mesuree)
             {
-                cfg = ConfigPourLancer();
+                cfg = await ConfigPourLancer();
                 try
                 {
                     imagePosee = ConfigPc.PoserImage(ini, cfg, E.Reglages, E.Vodka.PcDuBanc);
@@ -789,7 +818,7 @@ namespace Hnh
             // (Les noms des préréglages seulement : les variables sont dans l'encadré « Technique » et dans le journal.)
             if (prereglages.Count > 0 && cfg != null)
             {
-                resume.Add("Préréglages de ce PC passés au jeu : " + string.Join(" et ", cfg.NomsPrereglages()) + ".");
+                resume.Add("Préréglages de ce PC passés au jeu : " + string.Join(" et ", cfg.NomsPasses()) + ".");
                 Journal.Info("Préréglages de ce PC passés au jeu (config " + cfg.Niveau + ") : " + string.Join(", ", prereglages) + ".");
             }
 
@@ -875,6 +904,8 @@ namespace Hnh
         internal void Finir(LancementVodka.Resultat r, List<string> resume)
         {
             LancementVodka.Bilan b = LancementVodka.Finir(r);
+            // (1.8.0) Le code de sortie de cette partie, pour « Dernier plantage » (Plantages.LireFinDePartie).
+            if (r.Lance && r.Erreur == null && !r.Detache) Plantages.NoterFinDePartie(ModeCoop ? Coop.Cle : E.Vodka != null ? E.Vodka.Base : "", r.Code, r.Fin);
             resume.AddRange(b.Lignes);
             E.DernierePartie = resume;
             Dire(b.Message, b.Couleur);

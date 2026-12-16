@@ -50,6 +50,14 @@ namespace Hnh
             // coupe ses préréglages.
             if (e.Diag != null) e.Vodka.Config = ConfigPc.De(e.Diag);
             e.Vodka.PrereglagesCoupes = e.Reglages != null && !e.Reglages.ConfigAuto;
+            // (1.7.2, revue 1.7.1 m3) Le PC du banc a deux gardes : jouer.ps1, et ce qu'en garde reglages.json (« banc_vu » :
+            // l'installation où il a été vu). Le banc rangé ou déplacé ensuite, ce PC reste celui du banc (rien de la config
+            // n'y est appliqué ni écrit). Pour l'oublier : retirer « banc_vu » de reglages.json.
+            if (e.Reglages != null && e.Racine.Length > 0)
+            {
+                if (e.Vodka.BancJouer.Length > 0 && !Chemins.Memes(e.Reglages.BancVu, e.Racine)) { e.Reglages.BancVu = e.Racine; e.Reglages.Enregistrer(); }
+                e.Vodka.BancVu = e.Reglages.BancVu.Length > 0 && Chemins.Memes(e.Reglages.BancVu, e.Racine);
+            }
         }
 
         // Le journal va dans journal\launcher de l'installation ; sans installation (ou pendant
@@ -138,9 +146,21 @@ namespace Hnh
             else { e.Prereglage = e.Diag != null && e.Diag.Prereglage.Length > 0 ? e.Diag.Prereglage : "series-s"; e.PrereglageChoisi = false; }
         }
 
+        // (1.8.0) Le dossier des journaux de la base choisie : le coop, sinon le paquet VODKA actif ; null sans eux.
+        public static string JournauxBase(Etat e)
+        {
+            try
+            {
+                if (e.Reglages != null && e.Reglages.BaseCoop && e.Racine.Length > 0 && Coop.Etat(e.Racine).Present) return Path.Combine(Coop.DossierDe(e.Racine), "profile", "logs");
+                if (e.Vodka != null && e.Vodka.Actif != null) return Path.Combine(e.Vodka.Actif.Dossier, "logs");
+            }
+            catch (Exception x) when (x is IOException || x is ArgumentException) { }
+            return null;
+        }
+
         public static void LirePlantage(Etat e, bool avecPont, CancellationToken arret)
         {
-            e.Plantage = Plantages.Analyser(e.Racine);
+            e.Plantage = Plantages.Analyser(e.Racine, null, null, JournauxBase(e));
             if (avecPont && e.InstallationPresente && e.Plantage.JournalJeu.Length > 0 && File.Exists(Path.Combine(e.Racine, "outil", "lanceur.ps1")))
             {
                 ResultatPont r = Pont.Executer(e.Racine, "resume", null, arret, e.Plantage.JournalJeu, 180000);

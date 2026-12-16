@@ -15,7 +15,7 @@
 # aucune publication (interrupteur ferme). Ce fichier ne contient jamais de cle privee.
 # Code de sortie : 0 si tout est compile, 1 en cas d'erreur, 3 si le jeu tourne (rien n'est fait).
 param(
-    [string]$Version = '1.7.1',
+    [string]$Version = '1.8.0',
     [string]$Sortie = '',
     [string[]]$Definitions = @(),
     [string]$DepotGitHub = '',
@@ -66,7 +66,7 @@ function Test-VictoryDEssai($p) {
     return ($chemin -match '(?i)\\sortie\\|hnh-launcher-essai|\\journal\\atelier\\|\\HNH-essais' -or [string]$parent.Name -match '(?i)^(essai-160|essai-materiel)\.exe$')
 }
 function Test-JeuEnCours {
-    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe'" -ErrorAction SilentlyContinue)) {
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='victory.exe' OR Name='game_scarlett_master.exe' OR Name='vodka.exe' OR Name='larp.exe' OR Name='larp-coop.exe'" -ErrorAction SilentlyContinue)) {
         if ($p.Name -ieq 'victory.exe' -and (Test-VictoryDEssai $p)) { continue }
         return $true
     }

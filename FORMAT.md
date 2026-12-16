@@ -687,3 +687,92 @@ ligne « Cartes de version » de `controle-textes.txt`, que `essais.ps1` vérifi
 `"HNH Launcher.exe" --preparer-setup <sortie> --vodka <outil\hnh-vodka | references-copie\vodka-0.6.3> --version HNH-… --cle-windows [--licences <dossier VODKA>] [--precedente <v>] [--redist-vc <dossier des DLL>] [--jeu <dossier du jeu, pour vérifier que rien n'en vient>] [--sans-zip] [--exe-launcher <exe>]`.
 Une source réseau (`hnh://`) ne se fait que dans la fenêtre : le code n'est jamais passé en
 argument, et sans lui l'étape 1 refuse.
+
+## Coop 4 joueurs (même écran) (1.8.0)
+
+Une troisième « version du jeu », à côté de « HNH build » et de « VODKA » : le mod 4PlayersCoop 1.1.0 de vyksav
+(GPL-3.0-or-later), qui tourne sur LarpCity 1.2.4 avec son propre programme (`bin\larp-coop.exe`). Tous les joueurs
+sont sur le même PC, devant le même écran : pas de jeu en réseau. Clé interne : `coop-4joueurs` ; réglages
+`base_coop` et `coop_profil` (`auto`, `series-x`, `series-s`). Code : `src\Coop.cs`, `src\PagesCoop.cs`, essais
+`src\EssaisCoop.cs` (`"HNH Launcher.exe" --essai-coop`, étape `coop` de `essais.ps1`).
+
+**La liste du launcher fait foi** (`ManifesteCoop.ParDefaut()`, revue de sécurité du mod du 15 déc. 2026, C1) : trois
+archives (nom, taille, SHA-256), sept fichiers du mod relus (`Verifies`) et les onze `.dll` connues de `bin\`
+(`Bibliotheques`). Une seule version est acceptée, la 1.1.0 ; rien de ce que dit une release, même signée par nous, ne
+change une empreinte, une taille ou une version.
+
+| rôle | archive | octets | source |
+|---|---|---|---|
+| `base` | `larp-v1.2.4-windows-FULL.zip` | 133 985 603 | fichier du PC (son auteur ne la propose plus) ; notre release seulement si elle y est |
+| `mod` | `4PlayersCoop-v1.1.0-Windows-x64.zip` | 8 591 389 | fichier du PC, notre release, ou la release 1.1.0 de son auteur |
+| `source` | `4PlayersCoop-v1.1.0-Corresponding-Source.zip` | 47 670 757 | jamais installée : elle accompagne le mod quand il est dans notre release (GPL) |
+
+**D'où vient une archive** (`Coop.Obtenir`), dans l'ordre : un fichier donné par « Choisir le fichier… » ; un fichier
+du même nom (ou « nom (1).zip ») et de la bonne taille dans `outil\coop-4joueurs-archives`, Téléchargements, le
+dossier du launcher ou la racine de l'installation (ces dossiers seulement, sans leurs sous-dossiers) ; notre release,
+si sa liste dit que l'archive y est ; l'adresse de la release de l'auteur (HTTPS, seulement sous
+`https://github.com/vyksav/4PlayersCoop/releases/download/`). Le réseau ne sert que sur un PC qui prend ses mises à
+jour par GitHub (`MajParGitHubIci`). Un téléchargement est borné à la taille attendue. Dans tous les cas, la taille et
+le SHA-256 sont vérifiés avant toute ouverture ; une archive qui n'est pas la bonne est refusée et laissée où elle est.
+Jamais de téléchargement automatique : seulement sur le clic « Installer ».
+
+**Installation** (`Coop.Installer`) : toutes les archives sont vérifiées d'abord ; l'extraction se fait dans
+`outil\coop-4joueurs.nouveau` (chaque nom d'entrée validé avant d'écrire : jamais hors du dossier, ni lien, ni nom
+réservé de Windows) ; de LarpCity, le préfixe `Larp/` est retiré et huit fichiers ne sont jamais sortis (le `.bat`
+d'exclusion de l'antivirus, `configure.cmd`, `configure.ps1`, `launch.ps1`, `series-s.cmd`, `series-x.cmd`,
+`update-from-old-folder.cmd` et `.ps1`) ; le paquet du mod va par-dessus ; les empreintes du launcher sont relues
+(`Coop.Refus`) ; `profile\` (sauvegardes du coop) est repris de l'ancien dossier ; `game-dir.txt` et `options.ini` sont
+écrits par le launcher (valeurs connues seulement : le script du mod met le contenu d'`options.ini` sans guillemets sur
+une ligne de commande) ; l'ancien dossier est gardé à côté (`outil\coop-4joueurs.avant-<date>`), et remis si la mise en
+place échoue. Marque : `outil\coop-4joueurs\hnh-coop.json`. Aucune règle de pare-feu, aucune élévation.
+
+**Avant chaque partie** (`JouerCoop`) : `game-dir.txt` et `options.ini` réécrits s'ils ont changé ; `Coop.Refus` =
+les 18 empreintes relues (`Abimes`) et rien d'inconnu (`Intrus` : autre chose que `story_probe.asi` dans
+`runtime\shvi\plugins`, une `.dll` inconnue sous `bin\`, un dossier `LarpCity`) : au moindre écart, refus avec un texte
+clair et « Réinstaller le coop » ; copie protégée des sauvegardes du coop (`GarderSauvegardes`). Lancement
+(`Coop.Commande`) : `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<coop>\scripts\launch-coop.ps1"`
+(`-SeriesS` sur les configs MOYENNE et BASSE, sauf choix contraire), par `LancementVodka.Lancer`, comme
+`launch-banc.ps1` ; jamais `Play-Coop.cmd`. Les variables `LARP_*`, `VICTORY_*`, `SHVI_*` et `DARNER_*` de
+l'environnement du launcher sont retirées ; celles que pose le script du mod (`LARP_NO_MODS=1`, `LARP_DATA_DIR`,
+`VICTORY_SCRIPTHOOK_DIR`) ne sont ni retirées ni remplacées. Du paquet LarpCity, le launcher ne lance rien.
+
+**La liste du coop d'une release** (`hnh-coop-4joueurs.json` et `hnh-coop-4joueurs.sig`, format 1, 64 Kio au plus),
+signée comme une publication. Elle ne dit qu'une chose : lesquelles des archives du launcher sont dans la release
+(nommées par leur SHA-256). Seuls les launchers 1.8.0 et suivants la demandent ; les précédents ne connaissent pas
+ces noms.
+
+```json
+{ "format": 1, "produit": "hnh-coop", "cle": "coop-4joueurs", "nom": "Coop 4 joueurs (même écran)",
+  "mod": "4PlayersCoop", "version_mod": "1.1.0", "auteur": "vyksav", "licence": "GPL-3.0-or-later",
+  "base": "LarpCity 1.2.4", "launcher_minimum": "1.8.0",
+  "archives": [ { "role": "mod", "nom": "…", "taille": 8591389, "sha256": "…", "release": true }, … ] }
+```
+
+`Coop.LireRelease` la refuse si la signature n'est pas reconnue, si elle demande un launcher plus récent, ou si elle ne
+décrit pas exactement le pack du launcher (`MemePack` : même mod, même version, mêmes noms, tailles et SHA-256) ; la
+liste du launcher sert alors seule.
+
+**Publication : deux formes** (`preparer-release.ps1`, puis `publier.ps1`).
+1. « Sans archive tierce » (par défaut) : rien du coop dans la release. Les launchers prennent le mod chez son auteur ou
+   dans un fichier du PC, LarpCity dans un fichier du PC.
+2. « Avec archives » (`preparer-release.ps1 -AvecArchives`, `publier.ps1 -Coop <dossier>`), seulement si le joueur le
+   dit : les deux archives d'origine du mod, non modifiées (le paquet Windows et sa source correspondante, toujours
+   ensemble), `COOP-SOURCES.txt` (origines, licences, où est le code source) et la liste signée. `publier.ps1` n'admet
+   ces archives que par leur SHA-256 exact : `tools\audit-depot.py` refuse toute archive dans une release. L'archive de
+   LarpCity ne part qu'avec `-AvecLarpCity` / `-CoopAvecLarpCity`.
+
+**En ligne de commande** (sans fenêtre) :
+`"HNH Launcher.exe" --preparer-coop <sortie> --archives <dossier des archives d'origine> --cle-windows [--avec-larpcity] [--resultat <fichier>]` ;
+`preparer-release.ps1 -Exe <launcher> -Commit <commit> [-AvecArchives [-AvecLarpCity]] [-Simuler]` (aucun réseau) ;
+`essai-compat-171.ps1 -Launcher171 <launcher 1.7.1 publié> -Publication <dossier> [-Coop <pack>]` (le 1.7.1, chargé
+sans être lancé, lit la nouvelle publication avec et sans les fichiers du coop).
+
+## Carte graphique perdue et journaux rassemblés (1.8.0)
+
+Codes de sortie du jeu reconnus (`LancementVodka.CartePerdue`) : -2005270523 (0x887A0005, la carte a été retirée ou
+son pilote a redémarré), -2005270522 (0x887A0006, la carte ne répond plus) et -2005270521 (0x887A0007, la carte a été
+réinitialisée). Le message de fin de partie le dit en une phrase (`PhraseCartePerdue`) ; la fin de partie est notée
+dans `<données du launcher>\derniere-partie.json` (`Plantages.NoterFinDePartie`), et « Dernier plantage » l'ajoute à son
+analyse pendant 7 jours. Page « Rapport », bouton « Rassembler les journaux » (`Rapport.RassemblerJournaux`) : un seul
+fichier `journaux-hnh-<date>.zip` dans Téléchargements (journaux du launcher, `play.log` et `crashes.log` de la version
+choisie, la dernière fin de partie). Rien n'est envoyé.

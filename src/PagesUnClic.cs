@@ -64,7 +64,7 @@ namespace Hnh
         // P4 (revue 68) : le PC principal, reconnu comme pour la partie mesurée par son banc
         // (references-copie\banc-larp131\jouer.ps1 dans l'installation : EtatVodka.BancJouer). C'est le PC qui
         // partage le jeu, et l'équipe y installe les nouvelles versions : la marche à la main n'y est pas montrée.
-        bool PcDuBanc { get { return E.Vodka != null && E.Vodka.BancJouer.Length > 0; } }
+        bool PcDuBanc { get { return E.Vodka != null && E.Vodka.PcDuBanc; } }   // (1.7.2, revue 1.7.1 m3 : ses deux gardes)
         internal const string PhraseVersionEquipe = "Sur ce PC, c'est l'équipe qui installe les nouvelles versions du launcher : rien à faire.";
 
         FrameworkElement CarteVersionEquipe()

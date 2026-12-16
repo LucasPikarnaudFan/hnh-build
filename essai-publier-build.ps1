@@ -18,13 +18,26 @@
 #     est refuse, le meme refus avec -Simuler et avec -GitHub, rien sur GitHub ; puis la 1.7.1 publiee (sa release, la
 #     derniere ; sa publication rangee, comme publier.ps1 le fait) : -Simuler et -GitHub prennent le meme nom, apres le
 #     sien, avec elle pour precedente ; la release du build seul est la derniere.
+#  7. (14 dec., base 0.7.1) la ligne de la console refaite par tools\faire-launch-banc.ps1 (et installer-build-hnh.ps1),
+#     hors du bloc HNH-REGLAGES : "Write-Host ('HNH build sur VODKA 0.7.1 (skuza) : '" au lieu de "Write-Host ('VODKA
+#     0.6.3 (skuza) : '". Avec -Simuler, sur la racine des essais 1 a 4 : le launch-banc fait par l'outil passe et part
+#     tel quel ; cette ligne avec une autre difference hors du bloc, ou un autre texte a sa place, est refuse.
+#  8. (14 dec.) un build compile sans --remap-path-prefix (des chemins de ce PC dans vodka.exe, -BuildAvecChemins) :
+#     refuse a l'etape 5 ter (controle-chemins.py), avec -Simuler comme avec -GitHub ; rien sur GitHub, et le nom du
+#     compte Windows ne s'affiche pas. Les essais 1 a 7 prennent donc un build compile sans ces chemins : -Build, par
+#     defaut le plus recent de builds-banc\*-remap-*.
+# -Seul8 : l'essai 8 seul (sans build propre : -Build n'est pas lu), apres la publication precedente mise en derniere
+# release du faux GitHub, comme a la fin de l'essai 1.
 # Code de sortie : 0 si tout est bon, 1 sinon.
 param(
     [string]$Dossier = 'D:\HNH-publier-build\essai',
     [string]$Precedente = 'C:\GTA6-PC\journal\atelier\release-1.7.0\HNH-2026.12.14.1',
-    [string]$Build = 'C:\GTA6-PC\builds-banc\point-etape-ea287c37',
+    [string]$Build = '',
+    [string]$BuildAvecChemins = 'C:\GTA6-PC\builds-banc\point-etape-ea287c37',
     [string]$LaunchBanc = 'C:\GTA6-PC\journal\atelier\point-etape-071\launch-banc-point-etape.ps1',
-    [string]$Lanceur171 = 'C:\GTA6-PC\journal\atelier\release-1.7.1\HNH-2026.12.14.2'
+    [string]$Lanceur171 = 'C:\GTA6-PC\journal\atelier\release-1.7.1\HNH-2026.12.14.2',
+    [string]$FaireLaunchBanc = 'C:\GTA6-PC\tools\faire-launch-banc.ps1',
+    [switch]$Seul8
 )
 $ErrorActionPreference = 'Stop'
 $ici = $PSScriptRoot
@@ -37,6 +50,12 @@ function Verif([string]$nom, [bool]$ok, [string]$detail = '') {
 $Dossier = [IO.Path]::GetFullPath($Dossier).TrimEnd('\')
 if ($Dossier -notlike 'D:\HNH-publier-build\essai*') { Ecrire "ARRET : le dossier d'essai doit etre sous D:\HNH-publier-build\essai : $Dossier"; exit 1 }
 if (@(Get-Process -Name vodka -ErrorAction SilentlyContinue).Count -gt 0) { Ecrire 'ARRET : le jeu tourne'; exit 1 }
+# (14 dec.) Un build sans chemins de ce PC (l'etape 5 ter refuse les autres) : par defaut le plus recent des remap.
+if (-not $Build -and -not $Seul8) {
+    $Build = [string](@(Get-ChildItem -LiteralPath 'C:\GTA6-PC\builds-banc' -Directory -Filter '*-remap-*' | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'BUILD.txt') } | Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName }) | Select-Object -First 1)
+    if (-not $Build) { Ecrire 'ARRET : aucun build compile sans les chemins de ce PC (C:\GTA6-PC\builds-banc\*-remap-*) : le donner avec -Build'; exit 1 }
+}
+Ecrire ('build des essais 1 a 7 : ' + $Build + ' ; build avec des chemins (essai 8) : ' + $BuildAvecChemins)
 if (Test-Path -LiteralPath $Dossier) { Remove-Item -LiteralPath $Dossier -Recurse -Force }
 $racine = Join-Path $Dossier 'racine'
 $pubs = Join-Path $racine 'maj-hnh\publications-github'
@@ -172,6 +191,7 @@ function Publier([string]$nom, [string[]]$a) {
 Ecrire ('essai-publier-build.ps1, le ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' : ' + $Dossier)
 $manPrec = Join-Path $pubs ($nomPrec + '\hnh-publication.json')
 
+if (-not $Seul8) {
 # 1. La derniere release de GitHub n'est pas une publication de ce PC.
 $autre = Join-Path $Dossier 'autre-manifeste.json'
 [IO.File]::WriteAllBytes($autre, ([IO.File]::ReadAllBytes($manPrec) + [byte]10))
@@ -276,6 +296,66 @@ else {
     $mO = $(if ($envO -and (Test-Path -LiteralPath $envO)) { [IO.File]::ReadAllText($envO) | ConvertFrom-Json } else { $null })
     Verif '6b. son manifeste : precedente la 1.7.1, launcher 1.7.1 inchange' ($null -ne $mO -and $mO.precedente -eq $nom171 -and $mO.launcher_version -eq '1.7.1') $(if ($mO) { [string]$mO.precedente + ' / ' + [string]$mO.launcher_version } else { 'pas de manifeste' })
 }
+
+# 7. (14 dec., base 0.7.1) La ligne de la console refaite par tools\faire-launch-banc.ps1, hors du bloc HNH-REGLAGES.
+$etat = Join-Path $faux 'etat'
+$ligne63 = 'Write-Host (''VODKA 0.6.3 (skuza) : '' + $exe)'
+$ligne71 = 'Write-Host (''HNH build sur VODKA 0.7.1 (skuza) : '' + $exe)'
+function Hors-Bloc([string[]]$l) {
+    $d = -1; $f = -1
+    for ($i = 0; $i -lt $l.Count; $i++) { if ($d -lt 0 -and $l[$i] -clike '# HNH-REGLAGES debut*') { $d = $i }; if ($l[$i] -ceq '# HNH-REGLAGES fin') { $f = $i } }
+    if ($d -lt 0 -or $f -lt $d) { return @() }
+    return @(for ($i = 0; $i -lt $l.Count; $i++) { if ($i -lt $d) { $l[$i] } elseif ($i -gt $f) { '+' + $l[$i] } })
+}
+$lb71 = Join-Path $Dossier 'launch-banc-071.ps1'
+if (Test-Path -LiteralPath $FaireLaunchBanc) {
+    $sortie7 = Join-Path $Dossier 'sortie-7-faire-launch-banc.txt'
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $FaireLaunchBanc + '"'), '-Sortie', ('"' + $lb71 + '"'), '-Base', ('"' + $LaunchBanc + '"')) -RedirectStandardOutput $sortie7 -RedirectStandardError ($sortie7 + '.err') -WindowStyle Hidden -PassThru
+    $null = $p.Handle
+    try { $p.PriorityClass = 'BelowNormal'; $p.ProcessorAffinity = [IntPtr][long]4294901760 } catch { }
+    if (-not $p.WaitForExit(120 * 1000)) { Stop-Process -Id $p.Id -Force }
+}
+$h0 = Hors-Bloc ([IO.File]::ReadAllLines($LaunchBanc))
+$h1 = $(if (Test-Path -LiteralPath $lb71) { Hors-Bloc ([IO.File]::ReadAllLines($lb71)) } else { @() })
+$ecarts7 = @(for ($i = 0; $i -lt [Math]::Max($h0.Count, $h1.Count); $i++) { if ($i -ge $h0.Count -or $i -ge $h1.Count -or $h0[$i] -cne $h1[$i]) { $i } })
+Verif '7. faire-launch-banc.ps1 : hors du bloc, seule la ligne de la console change (0.6.3 -> 0.7.1), apres le bloc' ($h0.Count -gt 0 -and $h0.Count -eq $h1.Count -and $ecarts7.Count -eq 1 -and $h0[$ecarts7[0]] -ceq ('+' + $ligne63) -and $h1[$ecarts7[0]] -ceq ('+' + $ligne71)) ($FaireLaunchBanc + ' : ' + $ecarts7.Count + ' ligne(s) changee(s) hors du bloc')
+$communsS = @('-Simuler', '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Racine', $racine, '-Travail', $travail, '-Rapports', $rapports, '-Build', $Build)
+$refus7 = 'hors du bloc HNH-REGLAGES, il differe du kit du banc de la precedente'
+# 7a. Le launch-banc fait par l'outil : accepte, et notre launch-banc.ps1 part avec cette ligne.
+$r = Publier '7a-console-071' ($communsS + @('-LaunchBanc', $lb71))
+$nom7 = ''
+if ($r.Texte -match 'Mise a jour du build seul : (HNH-\d{4}\.\d{2}\.\d{2}\.\d+) \(release build-') { $nom7 = $Matches[1] }
+Verif '7a. -Simuler : la ligne de la console de la base 0.7.1 est acceptee, code 0' ($r.Code -eq 0 -and $nom7 -ne '' -and $r.Texte -match 'la ligne de la console de la base 0\.7\.1' -and $r.Texte -notmatch $refus7) ($r.Texte.Substring([Math]::Max(0, $r.Texte.Length - 400)))
+$lbPart = $(if ($nom7) { Join-Path $travail ('simulations\' + $nom7 + '\travail\paquet\VODKA\launch-banc.ps1') } else { '' })
+$tPart = $(if ($lbPart -and (Test-Path -LiteralPath $lbPart)) { @([IO.File]::ReadAllLines($lbPart)) } else { @() })
+Verif '7a. notre launch-banc.ps1 part avec cette ligne, sans celle de la 0.6.3' (@($tPart | Where-Object { $_ -ceq $ligne71 }).Count -eq 1 -and @($tPart | Where-Object { $_ -ceq $ligne63 }).Count -eq 0) $lbPart
+# 7b. Cette ligne et une autre difference hors du bloc (une ligne de plus a la fin) : refuse.
+$lb71b = Join-Path $Dossier 'launch-banc-071-plus.ps1'
+$t71 = $(if (Test-Path -LiteralPath $lb71) { [IO.File]::ReadAllText($lb71) } else { '' })
+[IO.File]::WriteAllText($lb71b, ($t71 + "# une ligne de plus`r`n"), (New-Object System.Text.ASCIIEncoding))
+$r = Publier '7b-console-071-et-une-autre' ($communsS + @('-LaunchBanc', $lb71b))
+Verif '7b. cette ligne et une autre difference hors du bloc : refuse' ($t71 -ne '' -and $r.Code -eq 1 -and $r.Texte -match $refus7) ($r.Texte.Substring([Math]::Max(0, $r.Texte.Length - 300)))
+# 7c. Un autre texte de la console a sa place (0.7.2) : refuse.
+$lb72 = Join-Path $Dossier 'launch-banc-072.ps1'
+[IO.File]::WriteAllText($lb72, $t71.Replace($ligne71, $ligne71.Replace('0.7.1', '0.7.2')), (New-Object System.Text.ASCIIEncoding))
+$r = Publier '7c-autre-console' ($communsS + @('-LaunchBanc', $lb72))
+Verif '7c. un autre texte de la console (0.7.2) : refuse' ([IO.File]::ReadAllText($lb72).Contains('VODKA 0.7.2 (skuza)') -and $r.Code -eq 1 -and $r.Texte -match $refus7) ($r.Texte.Substring([Math]::Max(0, $r.Texte.Length - 300)))
+
+}
+else { Nouvelle-Release 'v1.7.0' $manPrec $true }
+
+# 8. (14 dec.) Un build compile sans --remap-path-prefix : refuse a l'etape 5 ter, rien sur GitHub.
+$etat = Join-Path $faux 'etat'
+$compte = [string]$env:USERNAME
+$refus8 = '5 ter\. un chemin de ce PC est dans ce qui part'
+$r = Publier '8a-simuler-chemins' @('-Simuler', '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Racine', $racine, '-Travail', $travail, '-Rapports', $rapports, '-Build', $BuildAvecChemins, '-LaunchBanc', $LaunchBanc)
+Verif '8a. -Simuler, un vodka.exe avec des chemins de ce PC : refuse a l''etape 5 ter (Users\<compte> et <lecteur>:\HNH-code)' ($r.Code -eq 1 -and $r.Texte -match $refus8 -and $r.Texte -match 'vodka\.exe\) : Users\\<compte>, \d+ fois' -and $r.Texte -match 'vodka\.exe\) : <lecteur>:\\HNH-code, \d+ fois') ($r.Texte.Substring([Math]::Max(0, $r.Texte.Length - 400)))
+$t8 = $r.Texte
+$nTrace = @(Trace | Where-Object { $_ -match '^release \| (create|upload|edit)' }).Count
+$r = Publier '8b-github-chemins' @('-GitHub', '-Gh', $ghFaux, '-GhConfig', $config, '-Depot', 'essai/hnh-essai', '-Racine', $racine, '-Travail', $travail, '-Rapports', $rapports, '-Build', $BuildAvecChemins, '-LaunchBanc', $LaunchBanc)
+Verif '8b. -GitHub : le meme refus, avant tout envoi' ($r.Code -eq 1 -and $r.Texte -match $refus8) ($r.Texte.Substring([Math]::Max(0, $r.Texte.Length - 300)))
+Verif '8b. rien de cree ni d''envoye sur GitHub' (@(Trace | Where-Object { $_ -match '^release \| (create|upload|edit)' }).Count -eq $nTrace)
+Verif '8. le nom du compte Windows ne s''affiche pas' ($compte -and ($t8 + $r.Texte).IndexOf($compte, [StringComparison]::OrdinalIgnoreCase) -lt 0)
 Verif 'les vrais dossiers (maj-hnh, rapports, publications) n''ont pas change' ((Etat-Reel) -eq $avantReel)
 
 Ecrire ("essai-publier-build.ps1 : $($script:bons) bons, $($script:echecs) echecs")

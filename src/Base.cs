@@ -495,6 +495,200 @@ namespace Hnh
         }
     }
 
+    // (1.7.2, incident du 14 déc. 2026 : les essais lançaient « victory.exe hardware ».) Pendant les essais (essais.ps1 pose
+    // HNH_ESSAIS_EXE_INTERDITS=1), le launcher ne lance aucun programme du jeu, de larp ou de VODKA : victory.exe, vodka.exe,
+    // vodka-launcher.exe, VODKA-Setup.exe, larp*.exe, LarpCity*.exe, le jeu (game_scarlett_master.exe), ni un .exe d'un
+    // dossier VODKA, larp ou du jeu ; ni launch-banc.ps1 (il lance vodka.exe), ni jouer.ps1 sans -Simuler. Le refus est noté
+    // dans le fichier que donne HNH_ESSAIS_REFUS : essais.ps1 en fait un échec. Hors des essais, rien ne change.
+    // (1.7.2, revue de 5262bd9, deux mineurs) Un chemin entre apostrophes et un nom sans .exe (CreateProcess ajoute .exe ; cmd
+    // et PowerShell cherchent dans PATHEXT) passaient à côté des motifs, et la liste était plus courte que les règles.
+    // Maintenant, les mêmes règles et les mêmes motifs que Get-LancementInterdit d'essais.ps1 (voir son en-tête) :
+    // - un programme (.exe, .com, .bat, .cmd) dont le nom contient victory, vodka, larp ou game_scarlett (victory, VODKA, larp et le jeu sous
+    //   tous leurs noms : vodka-launcher.exe, VODKA-Setup.exe, VODKA.exe, larp-launcher.exe, LarpCity*.exe, larp-amd*.exe...) ;
+    // - un programme d'un dossier VODKA, vodka-*, larp*, LarpCity*, hnh-vodka, hnh-larp, code-larp, code-vodka ou jeu ;
+    // - un de ces noms sans extension : comme programme, ou comme mot d'une commande (après /c, start, &,
+    //   Start-Process...), sauf comme valeur d'une option ; dans un mot entre guillemets qui est une commande, en position
+    //   de programme ;
+    // - les scripts jamais lancés : launch-banc.ps1 ; launch.ps1, launcher.ps1/.cmd, configure.ps1/.cmd,
+    //   update-from-old-folder.ps1/.cmd, get-runtimes.ps1 ; nos Get-*.cmd ; series-*.cmd ; « GTA 6.cmd » ; le .bat de
+    //   Defender (2b-Optional-Defender-Exclusion-RunAsAdmin.bat) et tout script « defender » ou « exclusion » ;
+    // - jouer.ps1/.cmd et lancer-suivant.ps1/.cmd sans le mot -Simuler dans la même commande ; lancer-tout.cmd,
+    //   LANCER-LE-BANC.cmd et LANCER-SERIE-*.cmd sans le mot /simuler ;
+    // - le launcher installé (C:\GTA6-PC\HNH Launcher.exe, et sa copie de outil\).
+    static class GardeEssais
+    {
+        public const string Variable = "HNH_ESSAIS_EXE_INTERDITS", VariableRefus = "HNH_ESSAIS_REFUS";
+        const System.Text.RegularExpressions.RegexOptions O = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+        const string Avant = @"(?<=^|[\\/""'\s&|;,()<>=])", Apres = @"(?=$|[""'\s&|;,()<>])", Car = @"[^\\/""'\s&|;,()<>=]";
+        static System.Text.RegularExpressions.Regex Motif(string m) { return new System.Text.RegularExpressions.Regex(m, O); }
+        static readonly System.Text.RegularExpressions.Regex Exe = Motif(Avant + @"(?<n>" + Car + @"*(?:victory|vodka|larp|game_scarlett)" + Car + @"*\.(?:exe|com|bat|cmd))" + Apres);
+        static readonly System.Text.RegularExpressions.Regex ExeGuillemets = Motif(@"[""'](?:[^""']*[\\/])?(?<n>[^""'\\/]*(?:victory|vodka|larp|game_scarlett)[^""'\\/]*\.(?:exe|com|bat|cmd))[""']");
+        static readonly System.Text.RegularExpressions.Regex Dossier = Motif(@"(?:[\\/]|(?<=^|[""'\s=]))(?<d>VODKA|coop-4joueurs[^\\/""'\s]*|vodka-[^\\/""'\s]*|larp[^\\/""'\s]*|hnh-vodka|hnh-larp|code-larp|code-vodka|jeu)[\\/](?:[^\\/""'\s&|;<>]+[\\/])*[^\\/""'\s&|;<>]*\.(?:exe|com|bat|cmd)" + Apres);
+        static readonly System.Text.RegularExpressions.Regex DossierGuillemets = Motif(@"[""'](?:[^""']*[\\/])?(?<d>VODKA|coop-4joueurs[^\\/""']*|vodka-[^\\/""']*|larp[^\\/""']*|hnh-vodka|hnh-larp|code-larp|code-vodka|jeu)[\\/][^""']*\.(?:exe|com|bat|cmd)[""']");
+        static readonly System.Text.RegularExpressions.Regex Script = Motif(Avant + @"(?<n>launch-banc\.ps1|launch-coop\.ps1|play-coop\.cmd|launch\.ps1|launcher\.(?:ps1|cmd)|configure\.(?:ps1|cmd)|update-from-old-folder\.(?:ps1|cmd)|get-runtimes\.ps1|get-" + Car + @"*\.cmd|series-" + Car + @"*\.cmd|" + Car + @"*(?:defender|exclusion)" + Car + @"*\.(?:bat|cmd|ps1)|gta 6\.cmd)" + Apres);
+        static readonly System.Text.RegularExpressions.Regex SimulerTiret = Motif(Avant + @"(?<n>(?:jouer|lancer-suivant)\.(?:ps1|cmd))" + Apres);
+        static readonly System.Text.RegularExpressions.Regex SimulerBarre = Motif(Avant + @"(?<n>(?:lancer-tout|lancer-le-banc|lancer-serie" + Car + @"*)\.cmd)" + Apres);
+        static readonly System.Text.RegularExpressions.Regex LauncherInstalle = Motif(@"(?<=^|[""'\s=])C:[\\/]+GTA6-PC[\\/]+(?:outil[\\/]+)?HNH[ .]Launcher\.exe" + Apres);
+        static readonly System.Text.RegularExpressions.Regex NomNu = Motif(@"^(?:victory|victory-launcher|vodka|vodka-launcher|vodka-setup|larp|larp-launcher|larp-coop|larpcity[-_.0-9a-z]*|larp-amd[-_.0-9a-z]*|game_scarlett_master)$");
+        static readonly System.Text.RegularExpressions.Regex Blanc = Motif(@"\s");
+        static readonly string[] MotsLancement = { "/c", "/k", "/r", "call", "start", "start-process", "saps", "-filepath", "-file", "-command", "-c", "iex", "invoke-expression", "ii", "invoke-item", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "." };
+        // Après ces options, le mot suivant n'est pas leur valeur : -FilePath victory lance victory ; powershell -NoProfile victory aussi.
+        static readonly string[] OptionsLancement = { "-filepath", "-file", "-command", "-c", "-encodedcommand", "-ec", "-noprofile", "-noninteractive", "-nologo", "-noexit", "-sta", "-mta", "-wait", "-nonewwindow", "-passthru" };
+
+        public static bool Actif { get { return Environment.GetEnvironmentVariable(Variable) == "1"; } }
+
+        struct Mot { public string V; public bool Op, Q; }
+
+        // Les mots d'une ligne de commande : entre guillemets (" ou ') un seul mot, sans eux ; & | ; ( ) < > à part (opérateurs).
+        static List<Mot> Mots(string texte)
+        {
+            var mots = new List<Mot>();
+            int n = texte.Length, i = 0;
+            while (i < n)
+            {
+                char c = texte[i];
+                if (char.IsWhiteSpace(c) || c == ',') { i++; continue; }
+                if ("&|;()<>".IndexOf(c) >= 0)
+                {
+                    int j = i + 1;
+                    while (j < n && texte[j] == c && "&|<>".IndexOf(c) >= 0) j++;
+                    mots.Add(new Mot { V = texte.Substring(i, j - i), Op = true });
+                    i = j;
+                    continue;
+                }
+                if (c == '"' || c == '\'')
+                {
+                    int j = texte.IndexOf(c, i + 1);
+                    if (j < 0) j = n;
+                    mots.Add(new Mot { V = texte.Substring(i + 1, j - i - 1), Q = true });
+                    i = j + 1;
+                    continue;
+                }
+                int k = i;
+                while (k < n && !char.IsWhiteSpace(texte[k]) && texte[k] != ',' && "&|;()<>\"'".IndexOf(texte[k]) < 0) k++;
+                mots.Add(new Mot { V = texte.Substring(i, k - i) });
+                i = k;
+            }
+            return mots;
+        }
+
+        static string Feuille(string v)
+        {
+            string p = (v ?? "").Trim();
+            int k = p.LastIndexOfAny(new[] { '\\', '/', '=' });
+            if (k >= 0) p = p.Substring(k + 1);
+            // (1.8.0, revue de e20692b) « @vodka », « ^vodka », « vodka. » et « vodka' » (la fin d'un chemin entre apostrophes dans
+            // une commande entre guillemets) lancent vodka : ces signes autour du nom ne comptent pas.
+            return p.Trim(' ', '\t', '@', '^', '"', '\'', '.');
+        }
+
+        // Un de ces noms sans extension parmi les mots ; au premier niveau, refusé sauf comme valeur d'une option ; dans
+        // un mot entre guillemets qui est une commande, refusé en position de programme. Rend le nom, ou null.
+        static string NomNuInterdit(List<Mot> mots, bool premierNiveau, int profondeur)
+        {
+            for (int k = 0; k < mots.Count; k++)
+            {
+                Mot w = mots[k];
+                if (w.Op) continue;
+                string v = w.V ?? "";
+                if (w.Q && profondeur < 3)
+                {
+                    int ks = v.LastIndexOfAny(new[] { '\\', '/' });
+                    if (Blanc.IsMatch(v) && (ks < 0 || Blanc.IsMatch(v.Substring(ks + 1))))
+                    {
+                        string r = NomNuInterdit(Mots(v), false, profondeur + 1);
+                        if (r != null) return r;
+                    }
+                }
+                string f = Feuille(v);
+                if (!NomNu.IsMatch(f)) continue;
+                if (!w.Q && v.StartsWith("-", StringComparison.Ordinal) && v.IndexOf('=') >= 0) continue;
+                int j = k - 1;
+                if (premierNiveau)
+                {
+                    if (j >= 0 && !mots[j].Op)
+                    {
+                        string av = (mots[j].V ?? "").ToLowerInvariant();
+                        if (!mots[j].Q && av.StartsWith("-", StringComparison.Ordinal) && Array.IndexOf(OptionsLancement, av) < 0) continue;
+                    }
+                    return f;
+                }
+                while (j >= 0 && !mots[j].Op)
+                {
+                    string av = (mots[j].V ?? "").ToLowerInvariant();
+                    if (av.Length == 0 || (av.StartsWith("/", StringComparison.Ordinal) && av != "/c" && av != "/k" && av != "/r")) { j--; continue; }
+                    break;
+                }
+                if (j < 0 || mots[j].Op || Array.IndexOf(MotsLancement, (mots[j].V ?? "").ToLowerInvariant()) >= 0) return f;
+            }
+            return null;
+        }
+
+        // Le reste de la même commande (jusqu'au prochain &, | ou ;) contient le mot « mot » (précédé d'un blanc).
+        static bool MotApres(string tout, int depuis, string mot)
+        {
+            string reste = tout.Substring(depuis);
+            int k = reste.IndexOfAny(new[] { '&', '|', ';', '\r', '\n' });
+            if (k >= 0) reste = reste.Substring(0, k);
+            return System.Text.RegularExpressions.Regex.IsMatch(reste, @"(?<=\s)" + System.Text.RegularExpressions.Regex.Escape(mot) + @"(?=$|[""'\s])", O);
+        }
+
+        // Pourquoi ce lancement serait refusé pendant les essais (null : il peut se faire). « programme » et « arguments » :
+        // ceux du lancement (pour cmd.exe /c, la commande entière).
+        public static string Raison(string programme, string arguments)
+        {
+            // Le programme entre guillemets s'il n'y est pas : un nom avec un blanc (D:\x\Larp City.exe) reste un seul nom.
+            string prog = (programme ?? "").Trim();
+            if (prog.Length > 0 && prog[0] != '"' && prog[0] != '\'') prog = "\"" + prog + "\"";
+            string tout = prog + " " + (arguments ?? "");
+            foreach (System.Text.RegularExpressions.Regex r in new[] { Exe, ExeGuillemets })
+            {
+                System.Text.RegularExpressions.Match m = r.Match(tout);
+                if (m.Success) return "un programme interdit aux essais (" + m.Groups["n"].Value + ")";
+            }
+            foreach (System.Text.RegularExpressions.Regex r in new[] { Dossier, DossierGuillemets })
+            {
+                System.Text.RegularExpressions.Match m = r.Match(tout);
+                if (m.Success) return "un programme d'un dossier du jeu, de larp ou de VODKA (" + m.Groups["d"].Value + ")";
+            }
+            System.Text.RegularExpressions.Match s = Script.Match(tout);
+            if (s.Success)
+                return string.Equals(s.Groups["n"].Value, "launch-banc.ps1", StringComparison.OrdinalIgnoreCase) ? "launch-banc.ps1, qui lance vodka.exe"
+                    : "un script que les règles interdisent de lancer (" + s.Groups["n"].Value + ")";
+            foreach (System.Text.RegularExpressions.Match m in SimulerTiret.Matches(tout))
+                if (!MotApres(tout, m.Index + m.Length, "-Simuler")) return "le banc (" + m.Groups["n"].Value + ") sans -Simuler, qui lance le jeu";
+            foreach (System.Text.RegularExpressions.Match m in SimulerBarre.Matches(tout))
+                if (!MotApres(tout, m.Index + m.Length, "/simuler")) return "le banc (" + m.Groups["n"].Value + ") sans /simuler, qui lance le jeu";
+            if (LauncherInstalle.IsMatch(tout)) return "le launcher installé (C:\\GTA6-PC), jamais lancé par les essais";
+            string p = (programme ?? "").Trim().Trim('"', '\'').Trim();
+            if (p.Length > 0)
+            {
+                string f = Feuille(p);
+                if (NomNu.IsMatch(f)) return "un programme interdit aux essais, nommé sans .exe (" + f + ")";
+            }
+            string nu = NomNuInterdit(Mots(arguments ?? ""), true, 0);
+            if (nu != null) return "un programme interdit aux essais, nommé sans .exe (" + nu + ")";
+            return null;
+        }
+
+        // Pendant les essais : le refus (noté), ou null si le lancement peut se faire. Hors des essais : toujours null.
+        public static string Refuser(string programme, string arguments)
+        {
+            if (!Actif) return null;
+            string raison = Raison(programme, arguments);
+            if (raison == null) return null;
+            string texte = "refusé par le garde-fou des essais : " + raison;
+            try
+            {
+                string f = Environment.GetEnvironmentVariable(VariableRefus);
+                if (!string.IsNullOrEmpty(f)) File.AppendAllText(f, DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " | " + raison + " | " + (programme ?? "") + " " + (arguments ?? "") + "\r\n", new UTF8Encoding(false));
+            }
+            catch { }
+            Journal.Erreur(texte + " : " + (programme ?? "") + " " + (arguments ?? ""));
+            return texte;
+        }
+    }
+
     // Les programmes en cours : le jeu, l'outil, la fenêtre de l'ancien lanceur.
     static class Programmes
     {
@@ -505,7 +699,8 @@ namespace Hnh
         {
             if (JeuEnCoursEssai != null) return JeuEnCoursEssai();
             // (Depuis le 12 déc. 2026, le jeu tourne aussi dans vodka.exe ; larp est son ancêtre.)
-            foreach (string nom in new[] { "victory", "game_scarlett_master", "vodka", "larp" })
+            // (1.8.0) Le coop à 4 joueurs tourne dans larp-coop.exe.
+            foreach (string nom in new[] { "victory", "game_scarlett_master", "vodka", "larp", "larp-coop" })
             {
                 try
                 {
@@ -545,6 +740,9 @@ namespace Hnh
         public static Resultat Executer(string exe, string arguments, int delaiMs, IDictionary<string, string> environnement = null, string dossier = null)
         {
             var r = new Resultat();
+            // (1.7.2) Pendant les essais, jamais un programme du jeu, de larp ou de VODKA (GardeEssais).
+            string refus = GardeEssais.Refuser(exe, arguments);
+            if (refus != null) { r.Probleme = refus; return r; }
             var psi = new ProcessStartInfo(exe, arguments);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;

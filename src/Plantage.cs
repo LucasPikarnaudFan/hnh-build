@@ -394,20 +394,63 @@ namespace Hnh
             return l.Length > 420 ? l.Substring(0, 420) + " […]" : l;
         }
 
-        public static DernierPlantage Analyser(string racine, string journalJeu = null, string vidage = null)
+        // (1.8.0) La fin de la dernière partie lancée d'ici, notée par le launcher : son code de sortie sert à « Dernier
+        // plantage » (une carte graphique perdue se dit même quand les journaux du jeu n'en gardent rien).
+        public sealed class FinDePartie
+        {
+            public string Base = "";
+            public int Code;
+            public DateTime Quand;
+        }
+
+        public static string FichierFinDePartie { get { return Path.Combine(Chemins.DonneesAppli, "derniere-partie.json"); } }
+
+        public static void NoterFinDePartie(string baseJeu, int code, DateTime quand)
+        {
+            try
+            {
+                var o = new JsonObjet().Avec("base", baseJeu ?? "").Avec("code", (long)code).Avec("quand", quand.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(Chemins.DonneesAppli);
+                File.WriteAllText(FichierFinDePartie, Json.Ecrire(o), new UTF8Encoding(false));
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { Journal.Erreur("Fin de partie non notée", e); }
+        }
+
+        public static FinDePartie LireFinDePartie()
+        {
+            try
+            {
+                object o;
+                DateTime q;
+                if (!File.Exists(FichierFinDePartie) || !Json.Essayer(File.ReadAllText(FichierFinDePartie, Encoding.UTF8), out o)) return null;
+                long? c = Json.Entier(o, "code");
+                if (!c.HasValue || c.Value < int.MinValue || c.Value > int.MaxValue) return null;
+                if (!DateTime.TryParseExact(Json.Txt(o, "quand", "") ?? "", "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out q)) return null;
+                return new FinDePartie { Base = Json.Txt(o, "base", "") ?? "", Code = (int)c.Value, Quand = q };
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return null; }
+        }
+
+        // « journauxBase » (1.8.0) : le dossier des journaux de la base choisie (un paquet VODKA, le coop), lu quand son
+        // play.log est plus récent que le journal de l'ancienne base.
+        public static DernierPlantage Analyser(string racine, string journalJeu = null, string vidage = null, string journauxBase = null)
         {
             var p = new DernierPlantage();
+            bool baseLue = false;
             var indices = new StringBuilder();      // ce qui vient de la dernière partie
             var anciens = new StringBuilder();      // le dernier plantage enregistré, quand il est d'avant
             try
             {
                 string j = journalJeu ?? (string.IsNullOrEmpty(racine) ? null : DernierJournal(racine));
+                string jb = string.IsNullOrEmpty(journauxBase) ? null : Path.Combine(journauxBase, "play.log");
+                if (journalJeu == null && jb != null && File.Exists(jb) && (j == null || !File.Exists(j) || File.GetLastWriteTimeUtc(jb) > File.GetLastWriteTimeUtc(j))) { j = jb; baseLue = true; }
                 if (j != null && File.Exists(j)) LireJournal(p, j, indices);
             }
             catch (Exception e) { Journal.Erreur("Lecture du journal de jeu impossible", e); }
             try
             {
-                if (!string.IsNullOrEmpty(racine)) LirePlantages(p, Path.Combine(racine, "journal", "logs", "crashes.log"), indices, anciens);
+                if (baseLue) LirePlantages(p, Path.Combine(journauxBase, "crashes.log"), indices, anciens);
+                else if (!string.IsNullOrEmpty(racine)) LirePlantages(p, Path.Combine(racine, "journal", "logs", "crashes.log"), indices, anciens);
             }
             catch (Exception e) { Journal.Erreur("Lecture de crashes.log impossible", e); }
             try
@@ -417,10 +460,17 @@ namespace Hnh
             }
             catch (Exception e) { Journal.Erreur("Lecture du fichier de vidage impossible", e); }
 
+            // (1.8.0) Le code de sortie de la dernière partie lancée d'ici, quand c'est celui d'une carte graphique perdue.
+            FinDePartie fin = LireFinDePartie();
+            bool finRecente = fin != null && LancementVodka.CartePerdue(fin.Code) != null && (DateTime.Now - fin.Quand).TotalDays <= 7
+                && (p.JournalJeu.Length == 0 || p.JournalDate <= fin.Quand.AddMinutes(10));
+            if (finRecente) indices.AppendLine("code de sortie du jeu " + fin.Code.ToString(CultureInfo.InvariantCulture) + " (0x" + unchecked((uint)fin.Code).ToString("X8") + ")");
+
             // Le vidage ne compte que s'il est de la dernière partie (ou s'il n'y a pas de journal).
             bool vidageRecent = p.Vidage != null && p.Vidage.Valide && p.Vidage.AUneException
                 && (p.JournalJeu.Length == 0 || !p.PartieDebut.HasValue || p.Vidage.Quand >= p.PartieDebut.Value.AddSeconds(-10));
-            string moment = p.JournalJeu.Length > 0 ? "Pendant la dernière partie (" + p.JournalDate.ToString("dd/MM/yyyy", Texte.Fr) + ")" : "";
+            string moment = p.JournalJeu.Length > 0 ? "Pendant la dernière partie (" + p.JournalDate.ToString("dd/MM/yyyy", Texte.Fr) + ")"
+                : finRecente ? "Pendant la dernière partie (" + fin.Quand.ToString("dd/MM/yyyy", Texte.Fr) + ")" : "";
             Expliquer(p, indices.ToString(), vidageRecent, moment, false);
             if (p.Explications.Count == 0 && vidageRecent)
                 p.Explications.Add(new Explication

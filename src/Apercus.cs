@@ -429,6 +429,19 @@ namespace Hnh
                 scene("v05-question-touches-origine", () => { vue.FermerQuestion(); vue.Aller(5); vue.QuestionTouchesOrigine(); });
                 scene("v06-secours-lancement", () => { vue.FermerQuestion(); Vodka.Choisir(e.Vodka, Vodka.Secours); vue.Aller(4); });
                 scene("v07-secours-accueil", () => vue.Aller(0));
+                // (1.8.0, relecture du 15 déc. 2026) Le coop choisi : sa page, prête puis incomplète, puis le retour vers une autre
+                // version par la carte « Version du jeu ». L'état est donné d'avance : aucun fichier du coop n'est écrit ni cherché.
+                string baseAvant = e.Vodka.Base;
+                Func<bool, EtatCoop> etatCoop = pret =>
+                {
+                    var x = new EtatCoop { Dossier = Coop.DossierDe(e.Racine), Present = true, Pret = pret, VersionMod = "1.1.0", BaseMod = "LarpCity 1.2.4", InstalleLe = "16/12/2026 15:30", DossierJeu = Path.Combine(e.Racine, "jeu") };
+                    if (!pret) x.Manques.Add(Coop.Exe);
+                    return x;
+                };
+                scene("v08-coop-accueil", () => { Vodka.Choisir(e.Vodka, baseAvant); Coop.EtatForce = r => etatCoop(true); e.Reglages.BaseCoop = true; vue.Aller(0); });
+                scene("v09-coop-lancement-bas", () => vue.Aller(4));
+                scene("v10-coop-incomplet", () => { Coop.EtatForce = r => etatCoop(false); vue.Aller(0); });
+                scene("v11-coop-retour", () => { Coop.EtatForce = r => etatCoop(true); e.Reglages.BaseCoop = false; vue.Aller(4); });
             }
             else
             {

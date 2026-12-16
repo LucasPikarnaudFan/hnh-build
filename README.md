@@ -17,6 +17,7 @@ Dans le launcher, carte « Version du jeu » :
 
 - **HNH build** : notre build basé sur VODKA 0.7.6, avec nos améliorations. C'est celui choisi par défaut, et celui qu'un PC neuf reçoit tout seul.
 - **VODKA** : VODKA 0.7.6 officiel, tel que son auteur le publie. Un clic le télécharge depuis la release officielle de VODKA (la page GitHub de son auteur), à côté de HNH build.
+- **Coop 4 joueurs (même écran)** : le mod 4PlayersCoop 1.1.0 de vyksav (GPL-3.0), sur LarpCity 1.2.4. Tous les joueurs sont sur le même PC, devant le même écran : une manette par joueur. Pas de jeu en réseau. Il ne s'installe que si tu le choisis, dans son propre dossier, avec ses propres sauvegardes. Le launcher prend le mod sur la page de son auteur ; l'archive de LarpCity (larp-v1.2.4-windows-FULL.zip) n'est plus en ligne et n'est pas ici : il faut l'avoir déjà.
 
 Changer de build ne touche ni au jeu, ni aux sauvegardes, ni aux réglages des autres builds.
 

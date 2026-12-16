@@ -167,6 +167,8 @@ namespace Hnh
         {
             public string Programme = "", Arguments = "", Dossier = "";
             public string Texte { get { return "\"" + Programme + "\" " + Arguments; } }
+            // (1.8.0) D'autres débuts de noms de variables d'environnement à ne pas transmettre (LARP_ ne passe jamais).
+            public string[] SansVariables = new string[0];
         }
 
         static string PowerShell()
@@ -233,7 +235,8 @@ namespace Hnh
             // gagnerait sur ce calcul, le launcher ne la passe plus. Avant, rien ne change.
             if (filsPc != null && !p.PlacementHnh()) r.Add("LARP_SUBRENDER_WORKERS=" + filsPc);
             // (1.7.1) Les préréglages de ce PC (ConfigPc ; K4, paragraphes 2 et 3) : HNH build, sans banc, sauf « réglages
-            // d'origine » (EtatVodka.Prereglages). Aucun nombre de fils n'y est fixé.
+            // d'origine » (EtatVodka.Prereglages). Aucun nombre de fils n'y est fixé. (1.7.2, chantier C6) Avec, en tête, le
+            // niveau de la config (LARP_HNH_PREREGLAGE=grosse|moyenne|basse ; jamais « auto »).
             r.AddRange(e.Prereglages(p));
             // (Revue 55, remarque 3.2 : la valeur en cause peut être la partie, les touches ou la taille.)
             foreach (string x in r)
@@ -411,8 +414,32 @@ namespace Hnh
                     : "Partie terminée (code de sortie " + r.Code + ")" + (m.Length > 0 ? " : " + m + (m.EndsWith(".", StringComparison.Ordinal) ? "" : ".") : ".") + " Le résumé est dans « Lancement ».";
                 b.Couleur = r.Code == 0 && joue ? "Bon" : "Alerte";
             }
+            // (1.8.0) Le code de sortie d'une carte graphique perdue (0x887A0005 = -2005270523, 0x887A0006, 0x887A0007) : dit en clair.
+            if (r.Erreur == null && !r.Detache && CartePerdue(r.Code) != null)
+            {
+                b.Lignes.Add("code de sortie " + r.Code + " = 0x" + unchecked((uint)r.Code).ToString("X8") + " : " + CartePerdue(r.Code));
+                b.Message = PhraseCartePerdue(r.Code);
+                b.Couleur = "Mauvais";
+            }
             if (r.Sortie.Length > 0) b.Lignes.Add("tout ce qu'a écrit le lancement : " + r.Sortie);
             return b;
+        }
+
+        // (1.8.0) Ce que veut dire le code de sortie du jeu quand la carte graphique l'a lâché ; null pour un autre code.
+        public static string CartePerdue(int code)
+        {
+            switch (unchecked((uint)code))
+            {
+                case 0x887A0005: return "Windows a retiré la carte graphique au jeu";
+                case 0x887A0006: return "la carte graphique a cessé de répondre";
+                case 0x887A0007: return "Windows a réinitialisé la carte graphique";
+                default: return null;
+            }
+        }
+
+        public static string PhraseCartePerdue(int code)
+        {
+            return "La carte graphique a lâché le jeu : " + CartePerdue(code) + " (code " + code + ", soit 0x" + unchecked((uint)code).ToString("X8") + "). Si ça revient : page « Rapport », bouton « Rassembler les journaux ».";
         }
 
         // Une ligne du bloc technique d'une erreur de PowerShell.
@@ -467,6 +494,9 @@ namespace Hnh
                 }
                 catch { }
             };
+            // (1.7.2) Pendant les essais, jamais le jeu, son banc sans -Simuler, ni un programme de larp ou de VODKA (GardeEssais).
+            string refus = GardeEssais.Refuser("", c.Texte);
+            if (refus != null) { r.Erreur = refus; r.Fin = DateTime.Now; return r; }
             try
             {
                 SansPourcent(c.Texte, "la commande");
@@ -478,7 +508,7 @@ namespace Hnh
                     UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = c.Dossier,
                 };
                 // (Aucun LARP_ de ce launcher ne passe : launch-banc.ps1 les retire tous de toute façon.)
-                foreach (string k in psi.EnvironmentVariables.Keys.Cast<string>().Where(k => k.StartsWith("LARP_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.EnvironmentVariables.Remove(k);
+                foreach (string k in ARetirer(psi.EnvironmentVariables.Keys.Cast<string>(), c.SansVariables)) psi.EnvironmentVariables.Remove(k);
                 Journal.Info("Lancement : " + c.Texte + " (sortie dans " + fichierSortie + ")");
                 p = Process.Start(psi);
                 r.Lance = true;
@@ -507,6 +537,13 @@ namespace Hnh
             return r;
         }
 
+        // Les variables d'environnement qui ne passent pas au lancement : LARP_* toujours, et celles dont le nom commence
+        // par un des « autres » débuts (le coop : VICTORY_, SHVI_, DARNER_).
+        public static List<string> ARetirer(IEnumerable<string> noms, string[] autres)
+        {
+            return noms.Where(k => k.StartsWith("LARP_", StringComparison.OrdinalIgnoreCase) || (autres ?? new string[0]).Any(x => x.Length > 0 && k.StartsWith(x, StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+
         // Ce qu'écrit PowerShell dans un fichier : la page de code OEM de Windows (850 en français).
         static readonly Encoding Oem = OemOuUtf8();
         static Encoding OemOuUtf8()
@@ -517,7 +554,9 @@ namespace Hnh
         // Le numéro du vodka.exe de ce chemin quand sa fenêtre est là ; 0 sinon.
         public static int FenetreDuJeu(string exe)
         {
-            foreach (Process x in Process.GetProcessesByName("vodka"))
+            // (1.8.0) Le nom du programme donné : vodka pour un paquet VODKA, larp-coop pour le coop.
+            string nomJeu = string.IsNullOrEmpty(exe) ? "vodka" : Path.GetFileNameWithoutExtension(exe);
+            foreach (Process x in Process.GetProcessesByName(nomJeu))
             {
                 using (x)
                 {

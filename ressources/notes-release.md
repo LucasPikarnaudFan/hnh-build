@@ -10,7 +10,18 @@ Le jeu ne vient jamais d'un site, d'un serveur de stockage ni de GitHub : chacun
 
 Sur un PC neuf, ce launcher installe le jeu, puis HNH build (ce qui fait tourner le jeu) depuis cette page, tout seul, sans clic de plus. Ensuite, les mises à jour viennent aussi de cette page.
 
-Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Le fichier hnh-vodka-071-81e185e2-code-source.zip est le code source de notre vodka.exe (notre build sur VODKA 0.7.1, licence GPL-3.0) : nos changements, et l'adresse du code de VODKA 0.7.1 chez son auteur. Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+Les autres fichiers de cette page (hnh-publication.json, hnh-publication-vodka.json, leurs signatures, et des fichiers dont le nom n'est fait que de chiffres et de lettres) servent aux mises à jour : le launcher les prend tout seul, il n'y a rien à en faire. Quand la page porte aussi les fichiers du coop (hnh-coop-4joueurs.json, sa signature, et COOP-SOURCES.txt, qui dit d'où vient le mod, sa licence et où est son code source), le launcher s'en sert tout seul de la même façon. Le fichier hnh-vodka-076-5168dd67-code-source.zip est le code source de notre vodka.exe (notre build sur VODKA 0.7.6, licence GPL-3.0) : nos changements, et l'adresse du code de VODKA 0.7.6 chez son auteur. Les « Source code (zip) » et « Source code (tar.gz) », que GitHub ajoute tout seul, sont le contenu de ce dépôt.
+
+## Dans la 1.8.0
+
+- **Un nouveau choix : « Coop 4 joueurs (même écran) »**, dans « Version du jeu », à côté de « HNH build » et de « VODKA ». Tous les joueurs sont sur ce PC, devant le même écran : une manette par joueur (le clavier et la souris comptent pour un). Dans le jeu : F8, puis P2, puis Créer P2. Pas de jeu en réseau. Mod de vyksav, version 1.1.0, sur LarpCity 1.2.4 : les FPS ne sont pas ceux du HNH build.
+- **Rien du coop ne se télécharge tout seul** : il ne s'installe que si tu le choisis, dans son propre dossier, à côté des autres versions. Le jeu, les sauvegardes et les réglages des autres versions ne sont pas touchés ; le coop a ses propres sauvegardes, copiées à l'abri avant chaque partie.
+- **D'où viennent les fichiers du coop.** Le launcher prend le mod (4PlayersCoop 1.1.0, licence GPL-3.0) sur la page de son auteur, ou dans un fichier que tu lui donnes. L'archive de LarpCity (larp-v1.2.4-windows-FULL.zip) n'est plus proposée par son auteur : il faut l'avoir déjà, dans « Téléchargements » ou donnée par le bouton « Choisir le fichier… ». Chaque fichier est vérifié (taille et empreinte) avant d'être ouvert ; un fichier qui n'est pas le bon est refusé.
+- **Avant chaque partie en coop**, le launcher relit les fichiers du mod et refuse de lancer si l'un d'eux a changé ou si un fichier inconnu s'est ajouté ; « Réinstaller le coop » remet tout en place. Le bouton « Manuel du mod » ouvre les touches et les commandes du coop.
+- **Le profil du coop** : Series X sur un PC de config GROSSE, Series S sur les autres ; le choix reste visible et se change d'un clic.
+- **VODKA 0.7.6** : « HNH build » et « VODKA » sont en 0.7.6 depuis la mise à jour du 16 décembre ; cette version du launcher ne change pas le build du jeu.
+- **Quand la carte graphique lâche le jeu** (code de sortie -2005270523), « Dernier plantage » et le message de fin de partie le disent en une phrase claire.
+- **Nouveau bouton « Rassembler les journaux »** (page « Rapport ») : il fait un seul fichier zip dans « Téléchargements », avec les journaux du launcher et du jeu. Rien n'est envoyé nulle part : c'est toi qui choisis à qui le donner.
 
 ## Dans la 1.7.1
 

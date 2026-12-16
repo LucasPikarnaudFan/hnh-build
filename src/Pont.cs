@@ -93,6 +93,13 @@ namespace Hnh
         {
             var r = new ResultatPont();
             var sw = Stopwatch.StartNew();
+            // (1.7.2, incident du 14 déc.) Pendant les essais, jamais « jouer » ni « preparation » : elles lancent victory.exe
+            // (GardeEssais ; le pont lui-même ne pose plus la question « hardware » pendant les essais, voir lanceur-app.ps1).
+            if (operation == "jouer" || operation == "preparation")
+            {
+                string refus = GardeEssais.Refuser(Path.Combine(racine ?? "", "outil", "victory.exe"), operation);
+                if (refus != null) { r.Erreur = refus; return r; }
+            }
             string script = Script(racine);
             if (script == null) { r.Erreur = "le pont (lanceur-app.ps1) est introuvable"; return r; }
             if (!File.Exists(Path.Combine(racine, "outil", "lanceur.ps1"))) { r.Erreur = "outil\\lanceur.ps1 est introuvable dans " + racine; return r; }

@@ -39,12 +39,20 @@ namespace Hnh
         // La base du jeu (Vodka.cs) : la clé d'un paquet VODKA (hnh-vodka, vodka...), « secours »
         // (l'ancienne base, outil\victory.exe), ou « » : le premier paquet VODKA prêt.
         public string BaseJeu = "";
+        // (1.8.0) Le coop à 4 joueurs sur le même écran (Coop.cs) : choisi comme base du jeu (la base VODKA choisie reste
+        // notée dans base_jeu : elle revient quand on quitte le coop) ; son profil : « » (d'après la config de ce PC),
+        // « series-x » ou « series-s ».
+        public bool BaseCoop;
+        public string CoopProfil = "";
         // (1.7.1) La config de ce PC (ConfigPc) : « Revenir aux réglages d'origine » coupe ses préréglages (config_auto
         // false) ; l'image de la config déjà posée (« niveau:clé », une fois par config) ; les lignes d'image de settings.ini
         // d'avant (« resolution|upscaler|upscaler_mode », « » : pas de settings.ini), pour le retour.
         public bool ConfigAuto = true;
         public string ConfigImagePosee = "";
         public string ImageAvantConfig = "";
+        // (1.7.2, revue 1.7.1 m3) L'installation où le banc (references-copie\banc-larp131\jouer.ps1) a été vu : ce PC est
+        // celui du banc, même si le banc est rangé ensuite (EtatVodka.BancVu). « » : jamais vu.
+        public string BancVu = "";
 
         public static string Fichier { get { return Path.Combine(Chemins.DonneesAppli, "reglages.json"); } }
 
@@ -75,9 +83,12 @@ namespace Hnh
                 r.CodeReseau = Json.Txt(o, "code_reseau", "") ?? "";
                 r.SourceReseauIp = Json.Txt(o, "source_reseau_ip", "") ?? "";
                 r.BaseJeu = Json.Txt(o, "base_jeu", "") ?? "";
+                r.BaseCoop = Json.Bool(o, "base_coop") ?? false;
+                r.CoopProfil = Json.Txt(o, "coop_profil", "") ?? "";
                 r.ConfigAuto = Json.Bool(o, "config_auto") ?? true;
                 r.ConfigImagePosee = Json.Txt(o, "config_image_posee", "") ?? "";
                 r.ImageAvantConfig = Json.Txt(o, "image_avant_config", "") ?? "";
+                r.BancVu = Json.Txt(o, "banc_vu", "") ?? "";
             }
             catch (Exception e)
             {
@@ -107,9 +118,12 @@ namespace Hnh
                 o["code_reseau"] = CodeReseau ?? "";
                 o["source_reseau_ip"] = SourceReseauIp ?? "";
                 o["base_jeu"] = BaseJeu ?? "";
+                o["base_coop"] = BaseCoop;
+                o["coop_profil"] = CoopProfil ?? "";
                 o["config_auto"] = ConfigAuto;
                 o["config_image_posee"] = ConfigImagePosee ?? "";
                 o["image_avant_config"] = ImageAvantConfig ?? "";
+                o["banc_vu"] = BancVu ?? "";
                 Directory.CreateDirectory(Chemins.DonneesAppli);
                 string tmp = Fichier + ".tmp";
                 File.WriteAllText(tmp, Json.Ecrire(o), new UTF8Encoding(false));

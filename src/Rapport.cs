@@ -110,6 +110,82 @@ namespace Hnh
             return r;
         }
 
+        // (1.8.0) « Rassembler les journaux » : UN fichier zip, dans Téléchargements, avec les journaux du launcher et ceux du
+        // jeu pour la base choisie (play.log, play.log.err, crashes.log, les trois derniers fichiers de minidumps), le
+        // résumé de la dernière partie et « Dernier plantage ». Rien n'est envoyé nulle part : la personne donne le fichier
+        // elle-même. Aucun fichier du jeu, aucune sauvegarde, aucun réglage.
+        public const string AvertissementJournaux = "Le fichier contient le nom de ce PC et ton nom d'utilisateur Windows (il figure dans les chemins). Il ne contient aucun fichier du jeu ni aucune sauvegarde, et il n'est envoyé nulle part : c'est toi qui le donnes.";
+
+        public static ResultatRapport RassemblerJournaux(string dossierSortie, string nomBase, IList<string> dossiersJournaux, DernierPlantage p, IList<string> dernierePartie)
+        {
+            var r = new ResultatRapport();
+            try
+            {
+                if (string.IsNullOrEmpty(dossierSortie)) dossierSortie = Path.Combine(Chemins.DonneesAppli, "rapports");
+                Directory.CreateDirectory(dossierSortie);
+                r.Fichier = Path.Combine(dossierSortie, "journaux-hnh-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+                string tmp = r.Fichier + ".tmp";
+                using (var flux = new FileStream(tmp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                using (var zip = new ZipArchive(flux, ZipArchiveMode.Create))
+                {
+                    string dj = Journal.Dossier;
+                    if (dj != null && Directory.Exists(dj))
+                        foreach (FileInfo f in new DirectoryInfo(dj).GetFiles("launcher-*.log").OrderByDescending(x => x.Name).Take(3))
+                            Fichier(zip, r, "launcher/" + f.Name, f.FullName);
+                    string parties = Path.Combine(Chemins.DonneesAppli, "parties");
+                    if (Directory.Exists(parties))
+                        foreach (FileInfo f in new DirectoryInfo(parties).GetFiles("*.txt").OrderByDescending(x => x.Name).Take(5))
+                            Fichier(zip, r, "launcher/parties/" + f.Name, f.FullName);
+                    Fichier(zip, r, "launcher/derniere-partie.json", Plantages.FichierFinDePartie);
+                    if (dernierePartie != null && dernierePartie.Count > 0) Texte(zip, r, "derniere-partie.txt", string.Join("\r\n", dernierePartie) + "\r\n");
+                    if (p != null) Texte(zip, r, "dernier-plantage.txt", p.VersTexte());
+                    int n = 0;
+                    foreach (string d in dossiersJournaux ?? new string[0])
+                    {
+                        if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) { if (!string.IsNullOrEmpty(d)) r.Notes.Add("Pas de dossier de journaux du jeu ici : " + d); continue; }
+                        n++;
+                        string nom = "jeu-" + n + "-" + (Path.GetFileName(Path.GetDirectoryName(d.TrimEnd('\\')) ?? "") ?? "");
+                        foreach (string f in new[] { "play.log", "play.log.err", "crashes.log" }) Fichier(zip, r, nom + "/" + f, Path.Combine(d, f));
+                        string md = Path.Combine(d, "minidumps");
+                        if (Directory.Exists(md))
+                            foreach (FileInfo f in new DirectoryInfo(md).GetFiles("*", SearchOption.TopDirectoryOnly).OrderByDescending(x => x.LastWriteTimeUtc).Take(3))
+                            {
+                                if (f.Length < VidageMax) Fichier(zip, r, "plantage/" + nom + "/" + f.Name, f.FullName);
+                                else r.Notes.Add(f.Name + " (" + Hnh.Texte.Taille(f.Length) + ") dépasse 64 Mo : il n'est pas dans le fichier. Il se trouve dans " + md + ".");
+                            }
+                        r.Notes.Add("Journaux du jeu lus dans " + d);
+                    }
+                    if (n == 0) r.Notes.Add("Aucun journal du jeu n'a été trouvé pour « " + nomBase + " » : le jeu n'a peut-être jamais été lancé avec cette version sur ce PC.");
+                    var lisez = new StringBuilder();
+                    lisez.AppendLine("Journaux rassemblés par HNH Launcher " + Appli.VersionTexte + ", le " + DateTime.Now.ToString("dd/MM/yyyy à HH:mm:ss", Hnh.Texte.Fr));
+                    lisez.AppendLine("PC : " + Environment.MachineName + " ; version du jeu choisie : " + nomBase);
+                    lisez.AppendLine();
+                    lisez.AppendLine(AvertissementJournaux);
+                    lisez.AppendLine();
+                    lisez.AppendLine("Contenu :");
+                    foreach (string c in r.Contenu) lisez.AppendLine("  " + c);
+                    if (r.Notes.Count > 0)
+                    {
+                        lisez.AppendLine();
+                        lisez.AppendLine("À savoir :");
+                        foreach (string x in r.Notes) lisez.AppendLine("  " + x);
+                    }
+                    Texte(zip, r, "LISEZ-MOI.txt", lisez.ToString());
+                }
+                Natif.Remplacer(tmp, r.Fichier);
+                r.Taille = new FileInfo(r.Fichier).Length;
+                r.Reussi = true;
+                Journal.Info("Journaux rassemblés : " + r.Fichier + " (" + Hnh.Texte.Taille(r.Taille) + ", " + r.Contenu.Count + " fichiers)");
+            }
+            catch (Exception e)
+            {
+                r.Erreur = e.Message;
+                Journal.Erreur("Journaux non rassemblés", e);
+                try { if (File.Exists(r.Fichier + ".tmp")) File.Delete(r.Fichier + ".tmp"); } catch { }
+            }
+            return r;
+        }
+
         static void Texte(ZipArchive zip, ResultatRapport r, string nom, string contenu)
         {
             ZipArchiveEntry e = zip.CreateEntry(nom, CompressionLevel.Optimal);
